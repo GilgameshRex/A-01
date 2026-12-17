@@ -6,13 +6,22 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: './', 
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // 自動將打包後程式碼中的 "/src/assets/" 轉為相對路徑 "./src/assets/"，解決 GitHub Pages 破圖問題
+      {
+        name: 'fix-github-pages-asset-paths',
+        apply: 'build',
+        transform(code, id) {
+          if (id.includes('node_modules')) return null;
+          if (code.includes('/src/assets/')) {
+            return code.replace(/(["'`])\/src\/assets\//g, '$1./src/assets/');
+          }
+          return null;
+        },
+      },
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -29,8 +38,6 @@ export default defineConfig(() => {
         },
       },
     ],
-    // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
-    // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },
@@ -41,10 +48,7 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };
