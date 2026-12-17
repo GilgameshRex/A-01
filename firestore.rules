@@ -1,0 +1,334 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidStatEntry(s) {
+      return s is map
+        && s.keys().hasAll(['atk', 'hp', 'range', 'spa'])
+        && s.keys().hasOnly(['atk', 'hp', 'range', 'spa'])
+        && s.atk is number && s.atk >= -20.0 && s.atk <= 20.0
+        && s.hp is number && s.hp >= -20.0 && s.hp <= 20.0
+        && s.range is number && s.range >= -20.0 && s.range <= 20.0
+        && s.spa is number && s.spa >= -20.0 && s.spa <= 20.0;
+    }
+
+    function isValidTowerInstance(u) {
+      return u is map
+        && u.keys().hasAll([
+          'instanceId',
+          'towerId',
+          'level',
+          'evolveTier',
+          'trait',
+          'statMods',
+          'obtainedAt'
+        ])
+        && u.keys().hasOnly([
+          'instanceId',
+          'towerId',
+          'level',
+          'xp',
+          'evolveTier',
+          'trait',
+          'statMods',
+          'obtainedAt'
+        ])
+        && u.instanceId is string
+        && u.instanceId.matches('^[a-zA-Z0-9_\\-]{3,64}$')
+        && u.towerId in ['macrophage', 'bcell', 'platelet', 'tcell', 'neutrophil']
+        && u.level is int && u.level >= 1 && u.level <= 40
+        && (!('xp' in u) || (u.xp is int && u.xp >= 0 && u.xp <= 999999))
+        && u.evolveTier is int && u.evolveTier >= 1 && u.evolveTier <= 5
+        && u.trait is string && u.trait.size() >= 1 && u.trait.size() <= 32
+        && isValidStatEntry(u.statMods)
+        && u.obtainedAt is int && u.obtainedAt >= 0;
+    }
+
+    function isValidInventoryMap(m) {
+      return m is map
+        && m.keys().hasAll([
+          'atpCoins',
+          'nucleusShard',
+          'antibodyEssence',
+          'geneSerum',
+          'telomerase',
+          'advTelomerase'
+        ])
+        && m.keys().hasOnly([
+          'atpCoins',
+          'nucleusShard',
+          'antibodyEssence',
+          'geneSerum',
+          'telomerase',
+          'advTelomerase'
+        ])
+        && m.atpCoins is int && m.atpCoins >= 0 && m.atpCoins <= 999999
+        && m.nucleusShard is int && m.nucleusShard >= 0 && m.nucleusShard <= 999999
+        && m.antibodyEssence is int && m.antibodyEssence >= 0 && m.antibodyEssence <= 999999
+        && m.geneSerum is int && m.geneSerum >= 0 && m.geneSerum <= 999999
+        && m.telomerase is int && m.telomerase >= 0 && m.telomerase <= 999999
+        && m.advTelomerase is int && m.advTelomerase >= 0 && m.advTelomerase <= 999999;
+    }
+
+    function isValidPlayerSave(data) {
+      return data.keys().hasAll([
+        'uid',
+        'nickname',
+        'unlockedChapter',
+        'unlockedStage',
+        'clearedStages',
+        'bestEndlessWave',
+        'bestEndlessScore',
+        'totalClears',
+        'towerInstances',
+        'teamSquad',
+        'inventory',
+        'settingsLanguage',
+        'settingsFontSize',
+        'settingsTheme',
+        'settingsMasterVolume',
+        'settingsMusicVolume',
+        'settingsSfxVolume',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'uid',
+        'nickname',
+        'unlockedChapter',
+        'unlockedStage',
+        'clearedStages',
+        'bestEndlessWave',
+        'bestEndlessScore',
+        'totalClears',
+        'towerInstances',
+        'teamSquad',
+        'inventory',
+        'settingsLanguage',
+        'settingsFontSize',
+        'settingsTheme',
+        'settingsMasterVolume',
+        'settingsMusicVolume',
+        'settingsSfxVolume',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.uid == request.auth.uid
+      && data.nickname is string
+      && data.nickname.size() >= 1
+      && data.nickname.size() <= 24
+      && data.unlockedChapter is int
+      && data.unlockedChapter >= 1
+      && data.unlockedChapter <= 5
+      && data.unlockedStage is int
+      && data.unlockedStage >= 1
+      && data.unlockedStage <= 5
+      && data.clearedStages is list
+      && data.clearedStages.size() <= 25
+      && (data.clearedStages.size() == 0 || (data.clearedStages[0] is string && data.clearedStages[0].size() >= 3 && data.clearedStages[0].size() <= 8))
+      && data.bestEndlessWave is int
+      && data.bestEndlessWave >= 0
+      && data.bestEndlessWave <= 99999
+      && data.bestEndlessScore is int
+      && data.bestEndlessScore >= 0
+      && data.bestEndlessScore <= 99999999
+      && data.totalClears is int
+      && data.totalClears >= 0
+      && data.totalClears <= 99999
+      && data.towerInstances is list
+      && data.towerInstances.size() >= 1
+      && data.towerInstances.size() <= 100
+      && isValidTowerInstance(data.towerInstances[0])
+      && data.teamSquad is list
+      && data.teamSquad.size() >= 1
+      && data.teamSquad.size() <= 5
+      && data.teamSquad[0] is string
+      && data.teamSquad[0].size() >= 3
+      && data.teamSquad[0].size() <= 64
+      && isValidInventoryMap(data.inventory)
+      && data.settingsLanguage in ['zh-TW', 'en']
+      && data.settingsFontSize in ['sm', 'md', 'lg']
+      && data.settingsTheme in ['dark', 'midnight', 'light']
+      && data.settingsMasterVolume is int
+      && data.settingsMasterVolume >= 0
+      && data.settingsMasterVolume <= 100
+      && data.settingsMusicVolume is int
+      && data.settingsMusicVolume >= 0
+      && data.settingsMusicVolume <= 100
+      && data.settingsSfxVolume is int
+      && data.settingsSfxVolume >= 0
+      && data.settingsSfxVolume <= 100
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+        'uid',
+        'nickname',
+        'bestWave',
+        'bestScore',
+        'highestChapter',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'uid',
+        'nickname',
+        'bestWave',
+        'bestScore',
+        'highestChapter',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.uid == request.auth.uid
+      && data.nickname is string
+      && data.nickname.size() >= 1
+      && data.nickname.size() <= 24
+      && data.bestWave is int
+      && data.bestWave >= 0
+      && data.bestWave <= 99999
+      && data.bestScore is int
+      && data.bestScore >= 0
+      && data.bestScore <= 99999999
+      && data.highestChapter is string
+      && data.highestChapter.matches('^[1-5]-[1-5]$')
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Private player cloud saves
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && isOwner(playerId);
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+
+      allow create: if isValidId(playerId)
+        && isOwner(playerId)
+        && isValidPlayerSave(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(playerId)
+        && isOwner(playerId)
+        && isValidPlayerSave(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update settings or nickname
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname',
+            'settingsLanguage',
+            'settingsFontSize',
+            'settingsTheme',
+            'settingsMasterVolume',
+            'settingsMusicVolume',
+            'settingsSfxVolume',
+            'updatedAt'
+          ])
+          ||
+          // Action: Save game progression, combat tower XP, & inventory
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'unlockedChapter',
+            'unlockedStage',
+            'clearedStages',
+            'bestEndlessWave',
+            'bestEndlessScore',
+            'totalClears',
+            'towerInstances',
+            'inventory',
+            'updatedAt'
+          ])
+          ||
+          // Action: Update squad, tower upgrades, gacha pulls, reforge, and inventory
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'towerInstances',
+            'teamSquad',
+            'inventory',
+            'updatedAt'
+          ])
+          ||
+          // Action: Full sync / schema migration backfill (allows removing legacy keys)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname',
+            'unlockedChapter',
+            'unlockedStage',
+            'clearedStages',
+            'bestEndlessWave',
+            'bestEndlessScore',
+            'totalClears',
+            'towerInstances',
+            'teamSquad',
+            'ownedTowers',
+            'towerLevels',
+            'towerEvolve',
+            'towerTraits',
+            'towerStatMods',
+            'inventory',
+            'settingsLanguage',
+            'settingsFontSize',
+            'settingsTheme',
+            'settingsMasterVolume',
+            'settingsMusicVolume',
+            'settingsSfxVolume',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(playerId) && isOwner(playerId);
+    }
+
+    // Public Endless mode leaderboard (non-PII display fields only)
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if request.query.limit is int && request.query.limit >= 1 && request.query.limit <= 50;
+
+      allow create: if isValidId(entryId)
+        && isOwner(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(entryId)
+        && isOwner(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nickname',
+          'bestWave',
+          'bestScore',
+          'highestChapter',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(entryId) && isOwner(entryId);
+    }
+  }
+}

@@ -1,0 +1,186 @@
+{
+  "entities": {
+    "PlayerSave": {
+      "title": "PlayerSave",
+      "description": "Cloud save profile, campaign progression, tower instances, squad, inventory, and settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Display nickname shown in the player profile and leaderboard.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "unlockedChapter": {
+          "type": "integer",
+          "description": "Highest unlocked chapter index from 1 to 5."
+        },
+        "unlockedStage": {
+          "type": "integer",
+          "description": "Highest unlocked stage index within the unlocked chapter from 1 to 5."
+        },
+        "clearedStages": {
+          "type": "array",
+          "description": "Bounded list of cleared stage codes such as 1-1 through 5-5."
+        },
+        "bestEndlessWave": {
+          "type": "integer",
+          "description": "Highest wave reached in Endless mode."
+        },
+        "bestEndlessScore": {
+          "type": "integer",
+          "description": "Highest score achieved in Endless mode."
+        },
+        "totalClears": {
+          "type": "integer",
+          "description": "Total number of cleared stages."
+        },
+        "towerInstances": {
+          "type": "array",
+          "description": "Individual pulled cell tower slots (max 100), each with instanceId, towerId, level (1 to 40), xp (combat experience), evolveTier, trait, statMods (atk, hp, range, spa), and obtainedAt."
+        },
+        "teamSquad": {
+          "type": "array",
+          "description": "Ordered 1 to 5 slot squad of tower instanceIds; index 0 is the team leader."
+        },
+        "inventory": {
+          "type": "object",
+          "description": "Held materials, currencies, and reforge consumables."
+        },
+        "settingsLanguage": {
+          "type": "string",
+          "enum": ["zh-TW", "en"],
+          "description": "Selected UI language."
+        },
+        "settingsFontSize": {
+          "type": "string",
+          "enum": ["sm", "md", "lg"],
+          "description": "Selected UI font scale."
+        },
+        "settingsTheme": {
+          "type": "string",
+          "enum": ["dark", "midnight", "light"],
+          "description": "Selected background theme mode."
+        },
+        "settingsMasterVolume": {
+          "type": "integer",
+          "description": "Master audio volume from 0 to 100."
+        },
+        "settingsMusicVolume": {
+          "type": "integer",
+          "description": "Background music volume from 0 to 100."
+        },
+        "settingsSfxVolume": {
+          "type": "integer",
+          "description": "Sound effects (SFX) volume from 0 to 100."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player save was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest save update."
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "unlockedChapter",
+        "unlockedStage",
+        "clearedStages",
+        "bestEndlessWave",
+        "bestEndlessScore",
+        "totalClears",
+        "towerInstances",
+        "teamSquad",
+        "inventory",
+        "settingsLanguage",
+        "settingsFontSize",
+        "settingsTheme",
+        "settingsMasterVolume",
+        "settingsMusicVolume",
+        "settingsSfxVolume",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public Endless mode high score record for a registered player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Public display nickname.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "bestWave": {
+          "type": "integer",
+          "description": "Best Endless wave survived."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Best Endless score achieved."
+        },
+        "highestChapter": {
+          "type": "string",
+          "description": "Highest chapter-stage label reached, e.g. 1-1.",
+          "minLength": 3,
+          "maxLength": 8,
+          "pattern": "^[1-5]-[1-5]$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first ranked."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest high score."
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "bestWave",
+        "bestScore",
+        "highestChapter",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerSave"
+      },
+      "description": "Private player save documents owned strictly by the authenticated user."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public Endless mode leaderboard entries, one document per registered player UID."
+    }
+  }
+}

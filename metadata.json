@@ -1,0 +1,6 @@
+{
+  "name": "細胞守衛戰 Cell Defense",
+  "description": "Q版可愛細胞主題塔防遊戲，支援血管內近戰與血管外遠程策略配置、章節關卡 1-1 至 5-5、無盡模式、雲端存檔與全球排行榜。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
