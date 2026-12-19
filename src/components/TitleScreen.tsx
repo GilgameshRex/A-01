@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Play, Settings, Sparkles } from 'lucide-react';
 import { HERO_BANNER_SRC } from '../data/chapters';
 import { audioEngine } from '../utils/audio';
+import { ChainLockOverlay } from './ChainLockOverlay';
+import { FEATURE_LOCKS } from '../config/featureLocks';
 
 interface TitleScreenProps {
   t: (key: string) => string;
@@ -63,17 +65,28 @@ export function TitleScreen({
             <span>{t('btnNewGame')}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.playClick();
-              onContinueGame();
-            }}
-            className="q-btn w-full py-4 px-6 rounded-2xl bg-amber-400 text-[#3D2428] font-display text-xl font-bold shadow-[0_5px_0_#B45309,0_12px_24px_rgba(0,0,0,0.25)] hover:bg-amber-300 flex items-center justify-center gap-3 whitespace-nowrap"
-          >
-            <Play className="w-5 h-5 fill-current" />
-            <span>{t('btnContinueGame')}</span>
-          </button>
+          <div className="relative rounded-2xl overflow-hidden">
+            <button
+              type="button"
+              disabled={FEATURE_LOCKS.continueGame}
+              aria-disabled={FEATURE_LOCKS.continueGame}
+              tabIndex={FEATURE_LOCKS.continueGame ? -1 : undefined}
+              onClick={() => {
+                if (FEATURE_LOCKS.continueGame) return;
+                audioEngine.playClick();
+                onContinueGame();
+              }}
+              className={`w-full py-4 px-6 rounded-2xl font-display text-xl font-bold flex items-center justify-center gap-3 whitespace-nowrap ${
+                FEATURE_LOCKS.continueGame
+                  ? 'bg-amber-400/80 text-[#3D2428] shadow-[0_5px_0_#B45309,0_12px_24px_rgba(0,0,0,0.25)] opacity-65 pointer-events-none'
+                  : 'q-btn bg-amber-400 text-[#3D2428] shadow-[0_5px_0_#B45309,0_12px_24px_rgba(0,0,0,0.25)] hover:bg-amber-300'
+              }`}
+            >
+              <Play className="w-5 h-5 fill-current" />
+              <span>{t('btnContinueGame')}</span>
+            </button>
+            {FEATURE_LOCKS.continueGame && <ChainLockOverlay compact label={t('btnContinueGame')} />}
+          </div>
 
           <button
             type="button"

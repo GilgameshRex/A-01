@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Eye, EyeOff, KeyRound, LogIn, MailCheck, Play, Sparkles, X } from 'lucide-react';
 import type { PlayerProgress } from '../types/game';
 import { audioEngine } from '../utils/audio';
+import { FEATURE_LOCKS } from '../config/featureLocks';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -307,8 +308,17 @@ export function LoginModal({
               <div className="text-center pt-1">
                 <button
                   type="button"
-                  onClick={onSwitchToRegister}
-                  className="text-xs text-rose-600 dark:text-rose-400 hover:underline font-bold"
+                  disabled={FEATURE_LOCKS.register}
+                  aria-disabled={FEATURE_LOCKS.register}
+                  onClick={() => {
+                    if (FEATURE_LOCKS.register) return;
+                    onSwitchToRegister();
+                  }}
+                  className={`text-xs font-bold ${
+                    FEATURE_LOCKS.register
+                      ? 'text-stone-400 cursor-not-allowed line-through'
+                      : 'text-rose-600 dark:text-rose-400 hover:underline'
+                  }`}
                 >
                   {t('authSwitchToRegister')}
                 </button>

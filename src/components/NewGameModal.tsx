@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Cloud, Eye, EyeOff, HardDrive, MailCheck, Sparkles, UserPlus, X } from 'lucide-react';
 import { audioEngine } from '../utils/audio';
 import { CaptchaBox, generateCaptchaCode } from './CaptchaBox';
+import { ChainLockOverlay } from './ChainLockOverlay';
+import { FEATURE_LOCKS } from '../config/featureLocks';
 
 interface NewGameModalProps {
   isOpen: boolean;
@@ -73,6 +75,7 @@ export function NewGameModal({
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (FEATURE_LOCKS.register) return;
     audioEngine.playClick();
     const cleanNick = nickname.trim();
     const cleanEmail = email.trim();
@@ -109,6 +112,7 @@ export function NewGameModal({
   };
 
   const handleGoogleClick = async () => {
+    if (FEATURE_LOCKS.register) return;
     audioEngine.playClick();
     setSubmitting(true);
     setErrorMsg(null);
@@ -207,9 +211,9 @@ export function NewGameModal({
                 </div>
               </div>
 
-              {/* Account Registration Card */}
-              <div className="flex flex-col justify-between p-5 rounded-2xl bg-rose-50/60 dark:bg-rose-950/35 border-2 border-rose-300 dark:border-rose-800/70">
-                <div className="space-y-3">
+              {/* Account Registration Card (Temporarily Locked) */}
+              <div className="relative flex flex-col justify-between p-5 rounded-2xl bg-rose-50/60 dark:bg-rose-950/35 border-2 border-rose-300 dark:border-rose-800/70 overflow-hidden">
+                <div className={`space-y-3 ${FEATURE_LOCKS.register ? 'opacity-55 pointer-events-none select-none' : ''}`}>
                   <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-400">
                     <Cloud className="w-5 h-5 shrink-0" />
                     <h3 className="font-display text-lg font-bold text-[#3D2428] dark:text-rose-50">
@@ -224,29 +228,36 @@ export function NewGameModal({
                   </p>
                 </div>
 
-                <div className="mt-5 space-y-2.5">
+                <div className={`mt-5 space-y-2.5 ${FEATURE_LOCKS.register ? 'opacity-55 pointer-events-none select-none' : ''}`}>
                   <button
                     type="button"
+                    disabled={FEATURE_LOCKS.register}
+                    aria-disabled={FEATURE_LOCKS.register}
+                    tabIndex={FEATURE_LOCKS.register ? -1 : undefined}
                     onClick={() => {
+                      if (FEATURE_LOCKS.register) return;
                       audioEngine.playClick();
-                      refreshCaptcha();
                       setStep('register');
                     }}
-                    className="q-btn w-full py-3 px-4 rounded-2xl bg-rose-500 text-white font-bold text-sm shadow-[0_4px_0_#BE123C] hover:bg-rose-600 flex items-center justify-center gap-2 whitespace-nowrap"
+                    className="w-full py-3 px-4 rounded-2xl bg-rose-500 text-white font-bold text-sm shadow-[0_4px_0_#BE123C] flex items-center justify-center gap-2 whitespace-nowrap"
                   >
                     <UserPlus className="w-4 h-4" />
                     <span>{t('accountCardTitle')}</span>
                   </button>
                   <button
                     type="button"
-                    disabled={submitting}
-                    onClick={handleGoogleClick}
-                    className="q-btn w-full py-2.5 px-4 rounded-2xl bg-[var(--surface-card)] border-2 border-rose-200 dark:border-rose-800 text-[#3D2428] dark:text-rose-50 font-bold text-xs hover:bg-rose-50 dark:hover:bg-white/10 flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-60"
+                    disabled={FEATURE_LOCKS.register}
+                    aria-disabled={FEATURE_LOCKS.register}
+                    tabIndex={FEATURE_LOCKS.register ? -1 : undefined}
+                    onClick={() => void handleGoogleClick()}
+                    className="w-full py-2.5 px-4 rounded-2xl bg-[var(--surface-card)] border-2 border-rose-200 dark:border-rose-800 text-[#3D2428] dark:text-rose-50 font-bold text-xs flex items-center justify-center gap-2 whitespace-nowrap"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
                     <span>{t('btnGoogleContinue')}</span>
                   </button>
                 </div>
+
+                {FEATURE_LOCKS.register && <ChainLockOverlay label={t('accountCardTitle')} />}
               </div>
             </div>
           )}

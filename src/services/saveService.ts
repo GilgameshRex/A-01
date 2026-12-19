@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   deleteField,
   doc,
   getDoc,
@@ -32,6 +33,7 @@ import type {
 
 const GUEST_STORAGE_KEY = 'cell_defense_guest_save_v4';
 const SETTINGS_STORAGE_KEY = 'cell_defense_settings_v1';
+const LEADERBOARD_COLLECTION = 'leaderboard_v2';
 export const MAX_TOWER_SLOTS = 100;
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -346,6 +348,17 @@ export function saveGuestSave(progress: PlayerProgress): void {
   }
 }
 
+export function clearGuestSave(): void {
+  try {
+    localStorage.removeItem(GUEST_STORAGE_KEY);
+    localStorage.removeItem('cell_defense_guest_save_v3');
+    localStorage.removeItem('cell_defense_guest_save_v2');
+    localStorage.removeItem('cell_defense_guest_save_v1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function clampInt(val: unknown, min: number, max: number, fallback: number): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
   return Math.min(max, Math.max(min, Math.round(val)));
@@ -564,8 +577,8 @@ export async function syncCloudSquadAndUpgrades(progress: PlayerProgress): Promi
 export async function submitEndlessLeaderboard(progress: PlayerProgress): Promise<void> {
   if (!progress.uid) return;
   const uid = progress.uid;
-  const docPath = `leaderboard/${uid}`;
-  const entryRef = doc(db, 'leaderboard', uid);
+  const docPath = `${LEADERBOARD_COLLECTION}/${uid}`;
+  const entryRef = doc(db, LEADERBOARD_COLLECTION, uid);
 
   let existingSnap;
   try {
@@ -608,8 +621,46 @@ export async function submitEndlessLeaderboard(progress: PlayerProgress): Promis
   }
 }
 
+export async function syncLeaderboardNickname(uid: string, nickname: string): Promise<void> {
+  const docPath = `${LEADERBOARD_COLLECTION}/${uid}`;
+  const entryRef = doc(db, LEADERBOARD_COLLECTION, uid);
+  try {
+    const snap = await getDoc(entryRef);
+    if (snap.exists()) {
+      await updateDoc(entryRef, {
+        nickname: sanitizeNickname(nickname),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+}
+
+export async function deleteCloudPlayerData(uid: string): Promise<void> {
+  const playerPath = `players/${uid}`;
+  try {
+    await deleteDoc(doc(db, 'players', uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, playerPath);
+  }
+
+  const lbPath = `${LEADERBOARD_COLLECTION}/${uid}`;
+  try {
+    await deleteDoc(doc(db, LEADERBOARD_COLLECTION, uid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, lbPath);
+  }
+
+  try {
+    await deleteDoc(doc(db, 'leaderboard', uid));
+  } catch {
+    // Ignore if legacy entry does not exist
+  }
+}
+
 export async function fetchTopLeaderboard(): Promise<LeaderboardEntry[]> {
-  const colPath = 'leaderboard';
+  const colPath = LEADERBOARD_COLLECTION;
   try {
     const q = query(collection(db, colPath), orderBy('bestScore', 'desc'), limit(50));
     const snapshot = await getDocs(q);

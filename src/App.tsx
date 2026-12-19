@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  EmailAuthProvider,
   createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -26,21 +30,26 @@ import {
   rollWeightedTrait,
 } from './data/chapters';
 import { TRANSLATIONS } from './data/i18n';
+import { FEATURE_LOCKS } from './config/featureLocks';
 import { auth, googleProvider } from './firebase';
 import {
   MAX_TOWER_SLOTS,
   applyTowerCombatXp,
+  clearGuestSave,
   createDefaultGuestSave,
   createTowerInstance,
+  deleteCloudPlayerData,
   loadGuestSave,
   loadLocalSettings,
   loadOrCreateCloudSave,
+  sanitizeNickname,
   saveGuestSave,
   saveLocalSettings,
   submitEndlessLeaderboard,
   syncCloudProgress,
   syncCloudSettings,
   syncCloudSquadAndUpgrades,
+  syncLeaderboardNickname,
 } from './services/saveService';
 import type {
   AppScreen,
@@ -69,6 +78,7 @@ export default function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginInitialView, setLoginInitialView] = useState<'login' | 'forgot'>('login');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsFocusSection, setSettingsFocusSection] = useState<'general' | 'profile'>('general');
   const [lobbyModal, setLobbyModal] = useState<LobbyModalKind>(null);
   const [activeBattle, setActiveBattle] = useState<{
     config: BattleConfig;
@@ -155,6 +165,7 @@ export default function App() {
     email: string,
     password: string,
   ): Promise<string | null> => {
+    if (FEATURE_LOCKS.register) return null;
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: nickname });
@@ -207,6 +218,7 @@ export default function App() {
   };
 
   const handleLoginEmail = async (email: string, password: string): Promise<string | null> => {
+    if (FEATURE_LOCKS.continueGame) return null;
     try {
       const cred = await signInWithEmailAndPassword(auth, email, password);
       const cloudSave = await loadOrCreateCloudSave(
@@ -225,6 +237,7 @@ export default function App() {
   };
 
   const handleGoogleAuth = async (): Promise<string | null> => {
+    if (FEATURE_LOCKS.register && FEATURE_LOCKS.continueGame) return null;
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const guestSeed = loadGuestSave();
@@ -265,6 +278,100 @@ export default function App() {
       } else if (updated.uid) {
         void syncCloudSettings(updated.uid, updated.nickname, nextSettings);
       }
+    }
+  };
+
+  const handleUpdateNickname = async (rawName: string): Promise<string | null> => {
+    const trimmed = rawName.trim();
+    if (trimmed.length === 0 || trimmed.length > 24) {
+      return t('profileNicknameErr');
+    }
+    const cleanName = sanitizeNickname(trimmed);
+    if (!progress) return null;
+
+    const updated: PlayerProgress = { ...progress, nickname: cleanName };
+    try {
+      if (updated.accountMode === 'cloud' && updated.uid && auth.currentUser) {
+        await updateProfile(auth.currentUser, { displayName: cleanName });
+        await syncCloudSettings(updated.uid, cleanName, updated.settings);
+        await syncLeaderboardNickname(updated.uid, cleanName);
+      } else {
+        saveGuestSave(updated);
+      }
+      setProgress(updated);
+      return null;
+    } catch (err) {
+      return mapAuthError(err);
+    }
+  };
+
+  const handleDeleteAccount = async (password?: string): Promise<string | null> => {
+    if (!progress) return null;
+
+    if (progress.accountMode === 'guest' || !auth.currentUser) {
+      clearGuestSave();
+      setProgress(null);
+      setActiveBattle(null);
+      setLobbyModal(null);
+      setSettingsOpen(false);
+      setScreen('title');
+      return null;
+    }
+
+    const user = auth.currentUser;
+    const hasPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
+    const hasGoogleProvider = user.providerData.some((p) => p.providerId === 'google.com');
+    const lastSignInMs = user.metadata.lastSignInTime
+      ? Date.parse(user.metadata.lastSignInTime)
+      : 0;
+    const isStaleSession = !lastSignInMs || Date.now() - lastSignInMs > 60_000;
+
+    try {
+      // Re-authenticate before deleting Firestore documents so failed auth never leaves orphaned saves
+      if (hasPasswordProvider && user.email) {
+        if (!password) {
+          return t('deleteAccountErrReauth');
+        }
+        const cred = EmailAuthProvider.credential(user.email, password);
+        await reauthenticateWithCredential(user, cred);
+      } else if (hasGoogleProvider && isStaleSession) {
+        await reauthenticateWithPopup(user, googleProvider);
+      }
+
+      await deleteCloudPlayerData(user.uid);
+
+      try {
+        await deleteUser(user);
+      } catch (delErr) {
+        const code = (delErr as { code?: string })?.code ?? '';
+        if (code === 'auth/requires-recent-login' && hasGoogleProvider) {
+          await reauthenticateWithPopup(user, googleProvider);
+          await deleteUser(user);
+        } else {
+          throw delErr;
+        }
+      }
+
+      clearGuestSave();
+      setFirebaseUser(null);
+      setProgress(null);
+      setActiveBattle(null);
+      setLobbyModal(null);
+      setSettingsOpen(false);
+      setScreen('title');
+      return null;
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (
+        code === 'auth/wrong-password' ||
+        code === 'auth/invalid-credential'
+      ) {
+        return t('deleteAccountErrWrongPassword');
+      }
+      if (code === 'auth/requires-recent-login') {
+        return t('deleteAccountErrReauth');
+      }
+      return mapAuthError(err);
     }
   };
 
@@ -340,7 +447,7 @@ export default function App() {
       },
     };
     await persistProgressUpdate(updated, 'campaign');
-    if (updated.accountMode === 'cloud' && updated.uid) {
+    if (!FEATURE_LOCKS.leaderboard && updated.accountMode === 'cloud' && updated.uid) {
       await submitEndlessLeaderboard(updated);
     }
   };
@@ -594,10 +701,14 @@ export default function App() {
           t={t}
           onNewGame={() => setNewGameOpen(true)}
           onContinueGame={() => {
+            if (FEATURE_LOCKS.continueGame) return;
             setLoginInitialView('login');
             setLoginOpen(true);
           }}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsFocusSection('general');
+            setSettingsOpen(true);
+          }}
         />
       ) : activeBattle ? (
         <BattleStage
@@ -616,7 +727,14 @@ export default function App() {
           progress={activeProgress}
           t={t}
           onOpenModal={(kind) => setLobbyModal(kind)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsFocusSection('general');
+            setSettingsOpen(true);
+          }}
+          onOpenProfileSettings={() => {
+            setSettingsFocusSection('profile');
+            setSettingsOpen(true);
+          }}
           onReturnTitle={() => {
             setActiveBattle(null);
             setLobbyModal(null);
@@ -665,6 +783,7 @@ export default function App() {
         onSendPasswordReset={handleSendPasswordReset}
         onGoogleAuth={handleGoogleAuth}
         onSwitchToRegister={() => {
+          if (FEATURE_LOCKS.register) return;
           setLoginOpen(false);
           setNewGameOpen(true);
         }}
@@ -677,6 +796,15 @@ export default function App() {
         t={t}
         onUpdate={handleUpdateSettings}
         onClose={() => setSettingsOpen(false)}
+        canManageAccount={screen !== 'title' && Boolean(progress)}
+        accountMode={progress?.accountMode ?? 'guest'}
+        nickname={progress?.nickname ?? ''}
+        requiresPasswordToDelete={Boolean(
+          firebaseUser?.providerData.some((p) => p.providerId === 'password'),
+        )}
+        focusSection={settingsFocusSection}
+        onUpdateNickname={handleUpdateNickname}
+        onDeleteAccount={handleDeleteAccount}
       />
 
       {/* Lobby Play Mode & Growth Modals */}

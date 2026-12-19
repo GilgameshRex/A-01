@@ -180,7 +180,13 @@
       "schema": {
         "$ref": "#/entities/LeaderboardEntry"
       },
-      "description": "Public Endless mode leaderboard entries, one document per registered player UID."
+      "description": "Legacy Endless mode leaderboard entries (retained for owner cleanup on account deletion)."
+    },
+    "/leaderboard_v2/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Current clean-reset public Endless mode leaderboard entries, one document per registered player UID."
     }
   }
 }

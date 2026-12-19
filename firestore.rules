@@ -303,8 +303,36 @@ service cloud.firestore {
       allow delete: if isValidId(playerId) && isOwner(playerId);
     }
 
-    // Public Endless mode leaderboard (non-PII display fields only)
+    // Legacy Endless mode leaderboard (kept for owner deletion cleanup)
     match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if request.query.limit is int && request.query.limit >= 1 && request.query.limit <= 50;
+
+      allow create: if isValidId(entryId)
+        && isOwner(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(entryId)
+        && isOwner(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nickname',
+          'bestWave',
+          'bestScore',
+          'highestChapter',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(entryId) && isOwner(entryId);
+    }
+
+    // Current clean-reset Endless mode leaderboard (non-PII display fields only)
+    match /leaderboard_v2/{entryId} {
       allow get: if isValidId(entryId);
       allow list: if request.query.limit is int && request.query.limit >= 1 && request.query.limit <= 50;
 

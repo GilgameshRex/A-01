@@ -7,6 +7,7 @@ import {
   Gift,
   Infinity as InfinityIcon,
   LogOut,
+  Pencil,
   Settings,
   Shield,
   Store,
@@ -20,8 +21,9 @@ import {
   RARITY_STYLE,
   TRAIT_INFO,
   computeEffectiveStats,
-  getStatGrade,
+  formatRangeUnits,
 } from '../data/chapters';
+import { TowerStatBar } from './TowerStatBar';
 import type { PlayerProgress } from '../types/game';
 import { audioEngine } from '../utils/audio';
 
@@ -43,6 +45,7 @@ interface GameLobbyProps {
   t: (key: string) => string;
   onOpenModal: (kind: LobbyModalKind) => void;
   onOpenSettings: () => void;
+  onOpenProfileSettings: () => void;
   onReturnTitle: () => void;
   onSignOut: () => void;
 }
@@ -52,6 +55,7 @@ export function GameLobby({
   t,
   onOpenModal,
   onOpenSettings,
+  onOpenProfileSettings,
   onReturnTitle,
   onSignOut,
 }: GameLobbyProps) {
@@ -80,19 +84,28 @@ export function GameLobby({
   const effRange = effStats.range;
   const effSpa = effStats.spa;
 
-  const atkGrade = getStatGrade(leaderMods.atk);
-  const hpGrade = getStatGrade(leaderMods.hp);
-  const rangeGrade = getStatGrade(leaderMods.range);
-  const spaGrade = getStatGrade(leaderMods.spa);
-
   return (
     <div className="h-dvh w-screen overflow-hidden bg-gradient-to-br from-[var(--lobby-from)] via-[var(--lobby-via)] to-[var(--lobby-to)] flex flex-col justify-between transition-colors duration-200">
       {/* Top Bar: Commander Summary (left) + Gear Settings Button (top-right) */}
       <header className="px-4 sm:px-8 pt-3 sm:pt-4 pb-1 flex items-center justify-between gap-4 shrink-0">
         <div className="flex flex-wrap items-center gap-3 sm:gap-4 bg-[var(--surface-card)]/90 border border-rose-200 dark:border-rose-900/60 rounded-2xl px-4 py-2 shadow-xs">
-          <span className="font-display font-bold text-base text-[#3D2428] dark:text-rose-50">
-            {progress.nickname}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="font-display font-bold text-base text-[#3D2428] dark:text-rose-50">
+              {progress.nickname}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playClick();
+                onOpenProfileSettings();
+              }}
+              aria-label={t('editProfileBtnTitle')}
+              title={t('editProfileBtnTitle')}
+              className="p-1 rounded-lg text-stone-400 hover:text-rose-500 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-white/10 transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+          </div>
           <span className="text-stone-300 dark:text-stone-600" aria-hidden="true">·</span>
           <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">
             {progress.accountMode === 'cloud' ? t('statusCloud') : t('statusGuest')}
@@ -187,38 +200,20 @@ export function GameLobby({
                 {isZh ? leader.quoteZh : leader.quoteEn}
               </p>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div className="p-2 rounded-xl bg-[var(--surface-soft)] border border-rose-100 dark:border-rose-900/50">
-                  <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
-                    <span>{t('lobbyAtk')}</span>
-                    <strong className={`font-mono-num ${atkGrade.colorClass}`}>{atkGrade.grade}</strong>
-                  </div>
-                  <div className="font-mono-num font-bold text-sm text-rose-600 dark:text-rose-400">{effAtk}</div>
-                </div>
-                <div className="p-2 rounded-xl bg-[var(--surface-soft)] border border-rose-100 dark:border-rose-900/50">
-                  <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
-                    <span>{t('lobbyHp')}</span>
-                    <strong className={`font-mono-num ${hpGrade.colorClass}`}>{hpGrade.grade}</strong>
-                  </div>
-                  <div className="font-mono-num font-bold text-sm text-[#3D2428] dark:text-rose-50">{effHp}</div>
-                </div>
-                <div className="p-2 rounded-xl bg-[var(--surface-soft)] border border-rose-100 dark:border-rose-900/50">
-                  <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
-                    <span>{t('lobbyRange')}</span>
-                    <strong className={`font-mono-num ${rangeGrade.colorClass}`}>{rangeGrade.grade}</strong>
-                  </div>
-                  <div className="font-mono-num font-bold text-sm text-sky-700 dark:text-sky-400">{effRange}</div>
-                </div>
-                <div className="p-2 rounded-xl bg-[var(--surface-soft)] border border-rose-100 dark:border-rose-900/50">
-                  <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
-                    <span>{t('lobbySpa')}</span>
-                    <strong className={`font-mono-num ${spaGrade.colorClass}`}>{spaGrade.grade}</strong>
-                  </div>
-                  <div className="font-mono-num font-bold text-sm text-violet-700 dark:text-violet-400">
-                    {effSpa.toFixed(2)}s
-                  </div>
-                </div>
-              </div>
+              <TowerStatBar
+                atk={effAtk}
+                hp={effHp}
+                spa={effSpa}
+                rangeDisplay={formatRangeUnits(effRange)}
+                labels={{
+                  atk: t('lobbyAtk'),
+                  hp: t('lobbyHp'),
+                  spa: t('lobbySpa'),
+                  range: t('lobbyRange'),
+                }}
+                statMods={leaderMods}
+                showGrades
+              />
 
               <div className="text-xs text-stone-600 dark:text-stone-300">
                 {t('lobbyTraitLabel')}:{' '}

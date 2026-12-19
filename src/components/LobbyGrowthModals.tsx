@@ -21,10 +21,12 @@ import {
   TRAIT_INFO,
   TRAIT_POOL,
   computeEffectiveStats,
+  formatRangeUnits,
   getStatGrade,
   xpRequiredForNextLevel,
 } from '../data/chapters';
 import { MAX_TOWER_SLOTS } from '../services/saveService';
+import { TowerStatBar } from './TowerStatBar';
 import type { InventoryMap, PlayerProgress, StatKey, TowerInstance, TraitId } from '../types/game';
 import { audioEngine } from '../utils/audio';
 
@@ -49,7 +51,7 @@ function computeUnitStat(inst: TowerInstance, statKey: StatKey): string {
   const stats = computeEffectiveStats(inst);
   if (statKey === 'atk') return String(stats.atk);
   if (statKey === 'hp') return String(stats.hp);
-  if (statKey === 'range') return String(stats.range);
+  if (statKey === 'range') return formatRangeUnits(stats.range);
   return `${stats.spa.toFixed(2)}s`;
 }
 
@@ -474,21 +476,25 @@ export function LobbyGrowthModals({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                        {STAT_KEYS.map((sk) => (
-                          <div
-                            key={sk}
-                            className="p-2 rounded-xl bg-[var(--surface-card)]/90 border border-rose-200/70 dark:border-rose-900/50"
-                          >
-                            <div className="text-[11px] text-stone-500 dark:text-stone-400">
-                              {statLabel(sk)}
-                            </div>
-                            <div className="font-mono-num font-bold text-[#3D2428] dark:text-rose-50">
-                              {computeUnitStat(activeUnit, sk)}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      {(() => {
+                        const eff = computeEffectiveStats(activeUnit);
+                        return (
+                          <TowerStatBar
+                            atk={eff.atk}
+                            hp={eff.hp}
+                            spa={eff.spa}
+                            rangeDisplay={formatRangeUnits(eff.range)}
+                            labels={{
+                              atk: t('lobbyAtk'),
+                              hp: t('lobbyHp'),
+                              spa: t('lobbySpa'),
+                              range: t('lobbyRange'),
+                            }}
+                            statMods={activeUnit.statMods}
+                            showGrades
+                          />
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -1126,30 +1132,26 @@ export function LobbyGrowthModals({
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                              {STAT_KEYS.map((sk) => {
-                                const band = getStatGrade(inspectedTower.statMods[sk]);
-                                return (
-                                  <div
-                                    key={sk}
-                                    className="p-2.5 rounded-xl bg-[var(--surface-card)] border border-rose-100 dark:border-rose-900/50"
-                                  >
-                                    <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
-                                      <span>{statLabel(sk)}</span>
-                                      <strong className={`font-mono-num ${band.colorClass}`}>
-                                        {band.grade}
-                                      </strong>
-                                    </div>
-                                    <div className="font-mono-num font-bold text-[#3D2428] dark:text-rose-50 mt-0.5">
-                                      {computeUnitStat(inspectedTower, sk)}
-                                      <span className="text-[10px] text-stone-500 dark:text-stone-400 ml-1">
-                                        ({formatModPercent(inspectedTower.statMods[sk])})
-                                      </span>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
+                            {(() => {
+                              const eff = computeEffectiveStats(inspectedTower);
+                              return (
+                                <TowerStatBar
+                                  atk={eff.atk}
+                                  hp={eff.hp}
+                                  spa={eff.spa}
+                                  rangeDisplay={formatRangeUnits(eff.range)}
+                                  labels={{
+                                    atk: t('lobbyAtk'),
+                                    hp: t('lobbyHp'),
+                                    spa: t('lobbySpa'),
+                                    range: t('lobbyRange'),
+                                  }}
+                                  statMods={inspectedTower.statMods}
+                                  showGrades
+                                  compact
+                                />
+                              );
+                            })()}
 
                             <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed pt-2 border-t border-rose-200/70 dark:border-rose-900/50">
                               {isZh ? info.roleZh : info.roleEn}

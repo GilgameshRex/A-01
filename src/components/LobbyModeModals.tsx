@@ -21,6 +21,10 @@ import type {
   StageDefinition,
 } from '../types/game';
 import { audioEngine } from '../utils/audio';
+import { ChainLockOverlay } from './ChainLockOverlay';
+import { FEATURE_LOCKS } from '../config/featureLocks';
+
+const LEADERBOARD_LOCKED = FEATURE_LOCKS.leaderboard;
 
 interface LobbyModeModalsProps {
   activeModal: 'story' | 'endless' | 'dungeon' | 'challenge' | null;
@@ -46,6 +50,7 @@ export function LobbyModeModals({
   const [lbLoading, setLbLoading] = useState(false);
 
   const loadLeaderboard = async () => {
+    if (LEADERBOARD_LOCKED) return;
     setLbLoading(true);
     try {
       const list = await fetchTopLeaderboard();
@@ -59,7 +64,7 @@ export function LobbyModeModals({
 
   useEffect(() => {
     setSelectedStage(null);
-    if (activeModal === 'endless') {
+    if (activeModal === 'endless' && !LEADERBOARD_LOCKED) {
       void loadLeaderboard();
     }
   }, [activeModal]);
@@ -308,8 +313,11 @@ export function LobbyModeModals({
                   </button>
                   <button
                     type="button"
+                    disabled={LEADERBOARD_LOCKED}
+                    aria-disabled={LEADERBOARD_LOCKED}
+                    tabIndex={LEADERBOARD_LOCKED ? -1 : undefined}
                     onClick={() => void loadLeaderboard()}
-                    className="p-2.5 rounded-xl bg-[var(--surface-card)] border border-rose-200 dark:border-rose-800 text-stone-600 dark:text-stone-300 hover:text-rose-600 dark:hover:text-rose-300"
+                    className="p-2.5 rounded-xl bg-[var(--surface-card)] border border-rose-200 dark:border-rose-800 text-stone-600 dark:text-stone-300 hover:text-rose-600 dark:hover:text-rose-300 disabled:opacity-45 disabled:cursor-not-allowed"
                     title={t('leaderboardRefresh')}
                   >
                     <RefreshCw className={`w-4 h-4 ${lbLoading ? 'animate-spin' : ''}`} />
@@ -317,81 +325,89 @@ export function LobbyModeModals({
                 </div>
               </div>
 
-              {progress.accountMode === 'guest' && (
-                <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-3">
-                  <span className="text-xs text-rose-900 dark:text-rose-200 font-medium">
-                    {t('leaderboardGuestBanner')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playClick();
-                      onRequestRegisterAccount();
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>{t('leaderboardUpgradeBtn')}</span>
-                  </button>
-                </div>
-              )}
-
-              <div className="border border-rose-200 dark:border-rose-900/50 rounded-2xl overflow-hidden">
-                {lbLoading ? (
-                  <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">Loading...</div>
-                ) : leaderboard.length === 0 ? (
-                  <div className="p-8 text-center space-y-2">
-                    <Trophy className="w-8 h-8 text-rose-300 mx-auto" />
-                    <p className="text-xs text-stone-600 dark:text-stone-300">{t('leaderboardEmpty')}</p>
+              <div className="relative rounded-2xl overflow-hidden space-y-3">
+                {progress.accountMode === 'guest' && (
+                  <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-3 opacity-60 pointer-events-none select-none">
+                    <span className="text-xs text-rose-900 dark:text-rose-200 font-medium">
+                      {t('leaderboardGuestBanner')}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={LEADERBOARD_LOCKED || FEATURE_LOCKS.register}
+                      aria-disabled={LEADERBOARD_LOCKED || FEATURE_LOCKS.register}
+                      tabIndex={LEADERBOARD_LOCKED || FEATURE_LOCKS.register ? -1 : undefined}
+                      onClick={() => {
+                        if (LEADERBOARD_LOCKED || FEATURE_LOCKS.register) return;
+                        audioEngine.playClick();
+                        onRequestRegisterAccount();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>{t('leaderboardUpgradeBtn')}</span>
+                    </button>
                   </div>
-                ) : (
-                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                    <thead className="bg-[var(--surface-soft)] border-b border-rose-100 dark:border-rose-900/50 text-stone-600 dark:text-stone-300">
-                      <tr>
-                        <th className="py-2.5 px-4">{t('leaderboardRank')}</th>
-                        <th className="py-2.5 px-4">{t('leaderboardPlayer')}</th>
-                        <th className="py-2.5 px-4 text-right">{t('leaderboardWave')}</th>
-                        <th className="py-2.5 px-4 text-right">{t('leaderboardScore')}</th>
-                        <th className="py-2.5 px-4 text-center">{t('leaderboardProgress')}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-rose-100 dark:divide-rose-900/40 text-[#3D2428] dark:text-rose-50">
-                      {leaderboard.map((entry, idx) => (
-                        <tr
-                          key={entry.uid}
-                          className={entry.uid === progress.uid ? 'bg-rose-50/70 dark:bg-rose-950/40 font-bold' : ''}
-                        >
-                          <td className="py-2.5 px-4 font-mono-num">
-                            <span className="inline-flex items-center gap-1">
-                              {idx < 3 && (
-                                <Crown
-                                  className={`w-3.5 h-3.5 ${
-                                    idx === 0
-                                      ? 'text-amber-500'
-                                      : idx === 1
-                                        ? 'text-stone-400'
-                                        : 'text-amber-700 dark:text-amber-500'
-                                  }`}
-                                />
-                              )}
-                              <span>#{idx + 1}</span>
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-4">{entry.nickname}</td>
-                          <td className="py-2.5 px-4 text-right font-mono-num text-rose-600 dark:text-rose-400 font-bold">
-                            {entry.bestWave}
-                          </td>
-                          <td className="py-2.5 px-4 text-right font-mono-num">
-                            {entry.bestScore.toLocaleString()}
-                          </td>
-                          <td className="py-2.5 px-4 text-center font-mono-num text-stone-500 dark:text-stone-400">
-                            {entry.highestChapter}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
                 )}
+
+                <div className="border border-rose-200 dark:border-rose-900/50 rounded-2xl overflow-hidden opacity-55 pointer-events-none select-none min-h-[168px] flex items-center justify-center">
+                  {lbLoading ? (
+                    <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">Loading...</div>
+                  ) : leaderboard.length === 0 ? (
+                    <div className="p-8 text-center space-y-2">
+                      <Trophy className="w-8 h-8 text-rose-300 mx-auto" />
+                      <p className="text-xs text-stone-600 dark:text-stone-300">{t('leaderboardEmpty')}</p>
+                    </div>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                      <thead className="bg-[var(--surface-soft)] border-b border-rose-100 dark:border-rose-900/50 text-stone-600 dark:text-stone-300">
+                        <tr>
+                          <th className="py-2.5 px-4">{t('leaderboardRank')}</th>
+                          <th className="py-2.5 px-4">{t('leaderboardPlayer')}</th>
+                          <th className="py-2.5 px-4 text-right">{t('leaderboardWave')}</th>
+                          <th className="py-2.5 px-4 text-right">{t('leaderboardScore')}</th>
+                          <th className="py-2.5 px-4 text-center">{t('leaderboardProgress')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-rose-100 dark:divide-rose-900/40 text-[#3D2428] dark:text-rose-50">
+                        {leaderboard.map((entry, idx) => (
+                          <tr
+                            key={entry.uid}
+                            className={entry.uid === progress.uid ? 'bg-rose-50/70 dark:bg-rose-950/40 font-bold' : ''}
+                          >
+                            <td className="py-2.5 px-4 font-mono-num">
+                              <span className="inline-flex items-center gap-1">
+                                {idx < 3 && (
+                                  <Crown
+                                    className={`w-3.5 h-3.5 ${
+                                      idx === 0
+                                        ? 'text-amber-500'
+                                        : idx === 1
+                                          ? 'text-stone-400'
+                                          : 'text-amber-700 dark:text-amber-500'
+                                    }`}
+                                  />
+                                )}
+                                <span>#{idx + 1}</span>
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4">{entry.nickname}</td>
+                            <td className="py-2.5 px-4 text-right font-mono-num text-rose-600 dark:text-rose-400 font-bold">
+                              {entry.bestWave}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-mono-num">
+                              {entry.bestScore.toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-4 text-center font-mono-num text-stone-500 dark:text-stone-400">
+                              {entry.highestChapter}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                {LEADERBOARD_LOCKED && <ChainLockOverlay label={t('leaderboardTitle')} />}
               </div>
             </div>
           )}

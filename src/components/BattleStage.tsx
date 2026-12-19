@@ -22,7 +22,9 @@ import {
   RARITY_DEPLOY_LIMIT,
   RARITY_STYLE,
   computeEffectiveStats,
+  formatRangeUnits,
 } from '../data/chapters';
+import { TowerStatBar } from './TowerStatBar';
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -213,14 +215,14 @@ function getTierScaledStats(
   baseSpa: number,
   tier: number,
 ) {
-  const tierMult = 1 + (tier - 1) * 0.18;
+  const tierMult = 1 + (tier - 1) * 0.22;
   const spaMult = 1 + (tier - 1) * 0.04;
   const rangeMult = tier >= 5 ? 1.12 : tier >= 3 ? 1.06 : 1.0;
   return {
     maxHp: Math.round(baseHp * tierMult),
     atk: Math.round(baseAtk * tierMult),
     range: Math.round(baseRange * rangeMult),
-    spa: Math.max(0.28, baseSpa / spaMult),
+    spa: Math.max(0.32, baseSpa / spaMult),
   };
 }
 
@@ -253,6 +255,14 @@ const RARITY_RING_COLOR: Record<TowerRarity, string> = {
   Mythic: '#F43F5E',
 };
 
+function getRoadStartX(
+  lane: Point2D[],
+  viewport: { scale: number; offsetX: number },
+): number {
+  const safeScale = Math.max(0.35, viewport.scale);
+  return Math.min(lane[0].x, (-viewport.offsetX + 24) / safeScale);
+}
+
 export function BattleStage({
   config,
   progress,
@@ -282,6 +292,13 @@ export function BattleStage({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const portraitsRef = useRef<Partial<Record<TowerId, HTMLImageElement>>>({});
   const hoverPointRef = useRef<Point2D | null>(null);
+  const viewportRef = useRef({
+    vw: ARENA_WIDTH,
+    vh: ARENA_HEIGHT,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+  });
 
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<1 | 2>(1);
@@ -444,15 +461,14 @@ export function BattleStage({
 
   const canPlaceAt = useCallback(
     (point: Point2D, stats: ComputedTowerStats): { ok: boolean; reasonKey?: string } => {
-      if (
-        point.x < 42 ||
-        point.x > ARENA_WIDTH - 68 ||
-        point.y < 36 ||
-        point.y > ARENA_HEIGHT - 36
-      ) {
+      const { vw, vh, scale, offsetX, offsetY } = viewportRef.current;
+      const screenX = point.x * scale + offsetX;
+      const screenY = point.y * scale + offsetY;
+      if (screenX < 28 || screenX > vw - 28 || screenY < 62 || screenY > vh - 86) {
         return { ok: false, reasonKey: 'battleOutOfBounds' };
       }
-      const inVessel = isPointInVessel(point, layout);
+      const roadStartX = getRoadStartX(layout.lanes[0], viewportRef.current);
+      const inVessel = isPointInVessel(point, layout, roadStartX);
       if (stats.zone === 'vessel' && !inVessel) {
         return { ok: false, reasonKey: 'battleNeedVessel' };
       }
@@ -474,9 +490,10 @@ export function BattleStage({
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return null;
+    const { scale, offsetX, offsetY } = viewportRef.current;
     return {
-      x: ((clientX - rect.left) / rect.width) * ARENA_WIDTH,
-      y: ((clientY - rect.top) / rect.height) * ARENA_HEIGHT,
+      x: (clientX - rect.left - offsetX) / scale,
+      y: (clientY - rect.top - offsetY) / scale,
     };
   };
 
@@ -682,15 +699,15 @@ export function BattleStage({
           if (nextDelay <= 0) {
             const arch = ENEMY_ARCHETYPES[ticket.kind];
             const lane = layout.lanes[ticket.laneIdx] ?? layout.lanes[0];
-            const startPt = lane[0];
+            const roadStartX = getRoadStartX(lane, viewportRef.current);
             const maxHp = Math.round(arch.baseHp * ticket.hpScale);
             sim.enemies.push({
               id: sim.nextEnemyId++,
               kind: ticket.kind,
               laneIdx: ticket.laneIdx,
-              waypointIdx: 1,
-              x: startPt.x,
-              y: startPt.y + (Math.random() - 0.5) * 14,
+              waypointIdx: roadStartX < lane[0].x - 1 ? 0 : 1,
+              x: roadStartX,
+              y: lane[0].y + (Math.random() - 0.5) * 14,
               hp: maxHp,
               maxHp,
               speed: arch.speed,
@@ -891,7 +908,7 @@ export function BattleStage({
                 }
               }
               if (wounded) {
-                const healAmt = Math.round(tw.atk * 1.25);
+                const healAmt = Math.max(1, Math.round(tw.atk));
                 wounded.hp = Math.min(wounded.maxHp, wounded.hp + healAmt);
                 sim.floats.push({
                   x: wounded.x,
@@ -1084,80 +1101,100 @@ export function BattleStage({
       if (!ctx) return;
 
       const dpr = window.devicePixelRatio || 1;
-      const targetW = Math.round(ARENA_WIDTH * dpr);
-      const targetH = Math.round(ARENA_HEIGHT * dpr);
+      const rect = canvas.getBoundingClientRect();
+      const vw = Math.max(320, rect.width || window.innerWidth);
+      const vh = Math.max(320, rect.height || window.innerHeight);
+      const targetW = Math.round(vw * dpr);
+      const targetH = Math.round(vh * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
       }
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // Compute centered uniform scale between slim floating top & bottom bars
+      const topSafe = 54;
+      const bottomSafe = 78;
+      const usableW = Math.max(280, vw - 24);
+      const usableH = Math.max(220, vh - topSafe - bottomSafe);
+      const scale = Math.min(usableW / ARENA_WIDTH, usableH / ARENA_HEIGHT);
+      const offsetX = (vw - ARENA_WIDTH * scale) * 0.5;
+      const offsetY = topSafe + (usableH - ARENA_HEIGHT * scale) * 0.5;
+      viewportRef.current = { vw, vh, scale, offsetX, offsetY };
+
       const sim = simRef.current;
 
-      // 1. Organ Tissue Background (rich biological cellular stroma, not flat solid color)
+      // 1. Full-Viewport Organ Tissue Background (spreads edge-to-edge across the entire screen)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = isDarkTheme ? layout.organTintDark : layout.organTintLight;
-      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      ctx.fillRect(0, 0, vw, vh);
 
       const accent = isDarkTheme ? layout.organAccentDark : layout.organAccentLight;
-      for (let gx = 40; gx < ARENA_WIDTH; gx += 68) {
-        for (let gy = 40; gy < ARENA_HEIGHT; gy += 68) {
-          const ox = gx + ((Math.floor(gy / 68) % 2) * 26);
+      const cellStep = Math.max(52, 68 * scale);
+      for (let gx = 20; gx < vw + cellStep; gx += cellStep) {
+        for (let gy = 20; gy < vh + cellStep; gy += cellStep) {
+          const rowIdx = Math.floor(gy / cellStep);
+          const ox = gx + (rowIdx % 2 === 1 ? cellStep * 0.42 : 0);
           ctx.fillStyle = accent;
           ctx.beginPath();
-          ctx.arc(ox, gy, 22, 0, Math.PI * 2);
+          ctx.arc(ox, gy, 22 * Math.max(0.85, scale), 0, Math.PI * 2);
           ctx.fill();
           ctx.beginPath();
-          ctx.arc(ox, gy, 7, 0, Math.PI * 2);
+          ctx.arc(ox, gy, 7 * Math.max(0.85, scale), 0, Math.PI * 2);
           ctx.fill();
         }
       }
 
-      // Subtle vignette border to frame depth
+      // Edge-to-edge subtle anatomical vignette
       const vignette = ctx.createRadialGradient(
-        ARENA_WIDTH * 0.5,
-        ARENA_HEIGHT * 0.5,
-        ARENA_HEIGHT * 0.35,
-        ARENA_WIDTH * 0.5,
-        ARENA_HEIGHT * 0.5,
-        ARENA_WIDTH * 0.72,
+        vw * 0.5,
+        vh * 0.5,
+        Math.min(vw, vh) * 0.25,
+        vw * 0.5,
+        vh * 0.5,
+        Math.max(vw, vh) * 0.72,
       );
       vignette.addColorStop(0, 'rgba(0,0,0,0)');
-      vignette.addColorStop(1, isDarkTheme ? 'rgba(0,0,0,0.34)' : 'rgba(136,19,55,0.08)');
+      vignette.addColorStop(1, isDarkTheme ? 'rgba(0,0,0,0.42)' : 'rgba(136,19,55,0.1)');
       ctx.fillStyle = vignette;
-      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      ctx.fillRect(0, 0, vw, vh);
 
-      // 2. Multi-layered Dimensional Blood Vessels
+      // Apply logical arena transform for vessels, towers, enemies & projectiles
+      ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
+      const leftEdgeArenaX = -offsetX / scale - 24;
+
+      // 2. Multi-layered Dimensional Blood Vessels (with feeder entry extending to left edge of screen)
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       for (const lane of layout.lanes) {
+        const tracePath = (yOffset = 0) => {
+          ctx.beginPath();
+          ctx.moveTo(leftEdgeArenaX, lane[0].y + yOffset);
+          ctx.lineTo(lane[0].x, lane[0].y + yOffset);
+          for (let i = 1; i < lane.length; i += 1) {
+            ctx.lineTo(lane[i].x, lane[i].y + yOffset);
+          }
+        };
+
         // Outer depth shadow
-        ctx.beginPath();
-        ctx.moveTo(lane[0].x, lane[0].y + 5);
-        for (let i = 1; i < lane.length; i += 1) ctx.lineTo(lane[i].x, lane[i].y + 5);
+        tracePath(5);
         ctx.strokeStyle = isDarkTheme ? 'rgba(0, 0, 0, 0.42)' : 'rgba(136, 19, 55, 0.16)';
         ctx.lineWidth = layout.vesselWidth + 14;
         ctx.stroke();
 
         // Outer Endothelial Wall
-        ctx.beginPath();
-        ctx.moveTo(lane[0].x, lane[0].y);
-        for (let i = 1; i < lane.length; i += 1) ctx.lineTo(lane[i].x, lane[i].y);
+        tracePath(0);
         ctx.strokeStyle = layout.vesselWallColor;
         ctx.lineWidth = layout.vesselWidth + 10;
         ctx.stroke();
 
         // Inner Crimson Stream
-        ctx.beginPath();
-        ctx.moveTo(lane[0].x, lane[0].y);
-        for (let i = 1; i < lane.length; i += 1) ctx.lineTo(lane[i].x, lane[i].y);
+        tracePath(0);
         ctx.strokeStyle = layout.vesselColor;
         ctx.lineWidth = layout.vesselWidth - 2;
         ctx.stroke();
 
         // Center Lumen Highlight
-        ctx.beginPath();
-        ctx.moveTo(lane[0].x, lane[0].y);
-        for (let i = 1; i < lane.length; i += 1) ctx.lineTo(lane[i].x, lane[i].y);
+        tracePath(0);
         ctx.strokeStyle = layout.vesselInnerGlow;
         ctx.lineWidth = layout.vesselWidth * 0.42;
         ctx.globalAlpha = 0.35;
@@ -1167,18 +1204,21 @@ export function BattleStage({
         // Flow Guide Dash
         ctx.save();
         ctx.setLineDash([12, 18]);
-        ctx.beginPath();
-        ctx.moveTo(lane[0].x, lane[0].y);
-        for (let i = 1; i < lane.length; i += 1) ctx.lineTo(lane[i].x, lane[i].y);
+        tracePath(0);
         ctx.strokeStyle = 'rgba(255, 228, 230, 0.28)';
         ctx.lineWidth = 3;
         ctx.stroke();
         ctx.restore();
       }
 
-      // Flowing red blood cell accents inside lanes
+      // Flowing red blood cell accents inside lanes (starting from road entrance)
       for (const dot of sim.bloodDots) {
-        const lane = layout.lanes[dot.laneIdx] ?? layout.lanes[0];
+        const rawLane = layout.lanes[dot.laneIdx] ?? layout.lanes[0];
+        const roadStartX = getRoadStartX(rawLane, viewportRef.current);
+        const lane =
+          roadStartX < rawLane[0].x - 1
+            ? [{ x: roadStartX, y: rawLane[0].y }, ...rawLane]
+            : rawLane;
         const segFloat = dot.progress * (lane.length - 1);
         const idx = Math.min(lane.length - 2, Math.floor(segFloat));
         const frac = segFloat - idx;
@@ -1190,12 +1230,13 @@ export function BattleStage({
         ctx.fill();
       }
 
-      // Spawn Gate(s) & Heart Core Gate
+      // Spawn Gate(s) at the very beginning of each road & Heart Core Gate
       for (const lane of layout.lanes) {
-        const entry = lane[0];
+        const spawnX = getRoadStartX(lane, viewportRef.current);
+        const spawnY = lane[0].y;
         ctx.fillStyle = '#4C0519';
         ctx.beginPath();
-        ctx.arc(entry.x, entry.y, 19, 0, Math.PI * 2);
+        ctx.arc(spawnX, spawnY, 19, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#FDA4AF';
         ctx.lineWidth = 2.5;
@@ -1347,6 +1388,14 @@ export function BattleStage({
         ctx.fillRect(en.x - barW / 2, en.y - en.radius - 10, barW, 5);
         ctx.fillStyle = en.kind === 'boss' ? '#F43F5E' : '#FACC15';
         ctx.fillRect(en.x - barW / 2, en.y - en.radius - 10, barW * hpRatio, 5);
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = 'rgba(5, 8, 20, 0.9)';
+        ctx.lineWidth = 2.6;
+        const hpNumText = `${Math.max(1, Math.ceil(en.hp))}`;
+        ctx.strokeText(hpNumText, en.x, en.y - en.radius - 14);
+        ctx.fillStyle = en.kind === 'boss' ? '#FDA4AF' : '#FEF08A';
+        ctx.fillText(hpNumText, en.x, en.y - en.radius - 14);
         ctx.restore();
       }
 
@@ -1444,43 +1493,57 @@ export function BattleStage({
   );
 
   return (
-    <div className="h-dvh w-screen overflow-hidden bg-gradient-to-br from-[var(--lobby-from)] via-[var(--lobby-via)] to-[var(--lobby-to)] flex flex-col justify-between">
-      {/* TOP BATTLE HUD */}
-      <header className="px-3 sm:px-5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2">
+    <div className="relative h-dvh w-screen overflow-hidden select-none">
+      {/* FULL-SCREEN EDGE-TO-EDGE INTERACTIVE MAP CANVAS */}
+      <canvas
+        ref={canvasRef}
+        onPointerMove={(e) => {
+          hoverPointRef.current = toArenaPoint(e.clientX, e.clientY);
+        }}
+        onPointerLeave={() => {
+          hoverPointRef.current = null;
+        }}
+        onClick={(e) => handleCanvasClick(e.clientX, e.clientY)}
+        className="fixed inset-0 w-full h-full block cursor-crosshair touch-none z-0"
+      />
+
+      {/* FLOATING TOP HUD (pointer-events-none wrapper so empty space clicks reach the map) */}
+      <header className="fixed top-2 inset-x-3 z-20 pointer-events-none flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
             onClick={() => {
               audioEngine.playClick();
               onExitLobby();
             }}
-            className="q-btn px-3 py-1.5 rounded-xl bg-[var(--surface-card)] border border-rose-200 dark:border-rose-900/60 text-xs font-bold text-[#3D2428] dark:text-rose-50 flex items-center gap-1.5 whitespace-nowrap"
+            className="q-btn px-2.5 py-1.5 rounded-xl bg-[var(--surface-card)]/85 backdrop-blur-md border border-rose-200/80 dark:border-rose-900/60 shadow-md text-xs font-bold text-[#3D2428] dark:text-rose-50 flex items-center gap-1 whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-3.5 h-3.5" />
             <span>{t('battleExitBtn')}</span>
           </button>
 
-          <div className="px-3 py-1 rounded-xl bg-[var(--surface-card)]/90 border border-rose-200 dark:border-rose-900/60">
-            <div className="font-display text-sm font-bold text-[#3D2428] dark:text-rose-50 leading-tight">
+          <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-xl bg-[var(--surface-card)]/80 backdrop-blur-md border border-rose-200/70 dark:border-rose-900/60 shadow-md">
+            <span className="font-display text-xs font-bold text-[#3D2428] dark:text-rose-50">
               {isZh ? config.titleZh : config.titleEn}
-            </div>
-            <div className="text-[11px] text-stone-500 dark:text-stone-400">
+            </span>
+            <span className="text-stone-400" aria-hidden="true">·</span>
+            <span className="text-[11px] text-stone-600 dark:text-stone-300 max-w-[200px] truncate">
               {isZh ? config.subtitleZh : config.subtitleEn}
-            </div>
+            </span>
           </div>
         </div>
 
-        {/* Core HP, Battle ATP, Wave Counter */}
-        <div className="flex flex-wrap items-center gap-2.5 bg-[var(--surface-card)]/95 border border-rose-200 dark:border-rose-900/60 rounded-2xl px-3.5 py-1.5 text-xs font-mono-num">
+        {/* Floating Core HP, Battle ATP, Wave Counter */}
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 bg-[var(--surface-card)]/85 backdrop-blur-md border border-rose-200/80 dark:border-rose-900/60 shadow-md rounded-2xl px-3 py-1.5 text-xs font-mono-num">
           <span className="flex items-center gap-1 text-rose-600 dark:text-rose-400 font-bold">
-            <Heart className="w-4 h-4" />
+            <Heart className="w-3.5 h-3.5" />
             <span>
               {hud.coreHp}/{hud.maxCoreHp}
             </span>
           </span>
           <span className="text-stone-300 dark:text-stone-700" aria-hidden="true">·</span>
           <span className="flex items-center gap-1 text-amber-600 dark:text-amber-300 font-bold">
-            <Zap className="w-4 h-4" />
+            <Zap className="w-3.5 h-3.5" />
             <span>ATP {hud.atp}</span>
           </span>
           <span className="text-stone-300 dark:text-stone-700" aria-hidden="true">·</span>
@@ -1494,15 +1557,15 @@ export function BattleStage({
           </span>
         </div>
 
-        {/* Speed & Pause Controls */}
-        <div className="flex items-center gap-2">
+        {/* Floating Speed & Pause Controls */}
+        <div className="pointer-events-auto flex items-center gap-1.5">
           {hud.phase === 'prep' && (
             <button
               type="button"
               onClick={handleCallNextWaveNow}
-              className="q-btn px-3 py-1.5 rounded-xl bg-emerald-500 text-white text-xs font-bold shadow-[0_3px_0_#047857] hover:bg-emerald-400 whitespace-nowrap"
+              className="q-btn px-2.5 py-1.5 rounded-xl bg-emerald-500/95 backdrop-blur-md text-white text-xs font-bold shadow-[0_3px_0_#047857] hover:bg-emerald-400 whitespace-nowrap"
             >
-              {t('battleCallWaveBtn')} (+25 ATP)
+              {t('battleCallWaveBtn')} (+25)
             </button>
           )}
           <button
@@ -1511,10 +1574,10 @@ export function BattleStage({
               audioEngine.playClick();
               setSpeed((s) => (s === 1 ? 2 : 1));
             }}
-            className={`q-btn px-3 py-1.5 rounded-xl border text-xs font-mono-num font-bold flex items-center gap-1 whitespace-nowrap ${
+            className={`q-btn px-2.5 py-1.5 rounded-xl border text-xs font-mono-num font-bold shadow-md backdrop-blur-md flex items-center gap-1 whitespace-nowrap ${
               speed === 2
-                ? 'bg-amber-400 border-amber-500 text-[#3D2428]'
-                : 'bg-[var(--surface-card)] border-rose-200 dark:border-rose-900/60 text-[#3D2428] dark:text-rose-50'
+                ? 'bg-amber-400/95 border-amber-500 text-[#3D2428]'
+                : 'bg-[var(--surface-card)]/85 border-rose-200/80 dark:border-rose-900/60 text-[#3D2428] dark:text-rose-50'
             }`}
           >
             <FastForward className="w-3.5 h-3.5" />
@@ -1526,186 +1589,221 @@ export function BattleStage({
               audioEngine.playClick();
               setPaused((p) => !p);
             }}
-            className="q-btn px-3 py-1.5 rounded-xl bg-[var(--surface-card)] border border-rose-200 dark:border-rose-900/60 text-xs font-bold text-[#3D2428] dark:text-rose-50 flex items-center gap-1 whitespace-nowrap"
+            className="q-btn px-2.5 py-1.5 rounded-xl bg-[var(--surface-card)]/85 backdrop-blur-md border border-rose-200/80 dark:border-rose-900/60 shadow-md text-xs font-bold text-[#3D2428] dark:text-rose-50 flex items-center gap-1 whitespace-nowrap"
           >
             {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            <span>{paused ? t('battleResumeBtn') : t('battlePauseBtn')}</span>
+            <span className="hidden sm:inline">{paused ? t('battleResumeBtn') : t('battlePauseBtn')}</span>
           </button>
         </div>
       </header>
 
-      {/* CENTER DEEPER PLAYABLE ARENA + OPTIONAL TOWER MANAGE DRAWER */}
-      <main className="flex-1 min-h-0 px-3 sm:px-5 py-1 flex items-center justify-center gap-3 relative">
-        <div className="relative h-full max-w-full flex items-center justify-center flex-1 min-w-0">
-          <div className="relative h-full max-w-full aspect-[43/30] rounded-3xl overflow-hidden border-2 border-rose-300 dark:border-rose-900/70 shadow-lg bg-[var(--surface-card)]">
-            <canvas
-              ref={canvasRef}
-              onPointerMove={(e) => {
-                hoverPointRef.current = toArenaPoint(e.clientX, e.clientY);
-              }}
-              onPointerLeave={() => {
-                hoverPointRef.current = null;
-              }}
-              onClick={(e) => handleCanvasClick(e.clientX, e.clientY)}
-              className="w-full h-full block cursor-crosshair touch-none"
-            />
+      {/* Subtle Unboxed Zone Legend */}
+      <div className="pointer-events-none fixed top-12 left-4 z-10 text-[11px] font-semibold text-white/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] flex items-center gap-2">
+        <span>{t('battleLegendVessel')}</span>
+        <span aria-hidden="true">·</span>
+        <span>{t('battleLegendTissue')}</span>
+      </div>
 
-            {/* Unboxed Zone Legend */}
-            <div className="pointer-events-none absolute top-2.5 left-3.5 text-[11px] font-semibold text-white/95 drop-shadow flex items-center gap-2.5">
-              <span>{t('battleLegendVessel')}</span>
-              <span aria-hidden="true">·</span>
-              <span>{t('battleLegendTissue')}</span>
-            </div>
-
-            {hoverCheckMessage && (
-              <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-lg bg-black/75 text-rose-200 text-xs font-bold whitespace-nowrap">
-                {hoverCheckMessage}
-              </div>
-            )}
-
-            {paused && !outcome && (
-              <div className="absolute inset-0 bg-black/45 backdrop-blur-xs flex items-center justify-center">
-                <button
-                  type="button"
-                  onClick={() => setPaused(false)}
-                  className="q-btn px-6 py-3 rounded-2xl bg-rose-500 text-white font-display text-lg font-bold shadow-[0_4px_0_#BE123C] flex items-center gap-2"
-                >
-                  <Play className="w-5 h-5" />
-                  <span>{t('battleResumeBtn')}</span>
-                </button>
-              </div>
-            )}
-          </div>
+      {/* Placement validation toast just above bottom dock */}
+      {hoverCheckMessage && (
+        <div className="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-lg bg-black/75 text-rose-200 text-xs font-bold whitespace-nowrap shadow-md">
+          {hoverCheckMessage}
         </div>
+      )}
 
-        {/* TOWER MANAGE SIDEBAR (In-battle Tower Upgrade & Field Control) */}
-        {manageOpen && (
-          <aside className="w-72 sm:w-80 h-full bg-[var(--surface-card)]/95 border-2 border-rose-200 dark:border-rose-900/60 rounded-3xl shadow-xl flex flex-col overflow-hidden shrink-0">
-            <div className="px-4 py-3 bg-[var(--surface-soft)] border-b border-rose-100 dark:border-rose-900/50 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-rose-500 dark:text-rose-400" />
-                <span className="font-display text-sm font-bold text-[#3D2428] dark:text-rose-50">
-                  {t('battleTowerManageTitle')} ({hud.fieldTowers.length})
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setManageOpen(false)}
-                aria-label={t('btnClose')}
-                className="p-1 rounded-lg text-stone-500 hover:text-rose-500"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* Pause Center Floating Action */}
+      {paused && !outcome && (
+        <div className="fixed inset-0 z-30 bg-black/35 backdrop-blur-xs flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setPaused(false)}
+            className="q-btn px-6 py-3 rounded-2xl bg-rose-500 text-white font-display text-lg font-bold shadow-[0_4px_0_#BE123C] flex items-center gap-2"
+          >
+            <Play className="w-5 h-5" />
+            <span>{t('battleResumeBtn')}</span>
+          </button>
+        </div>
+      )}
+
+      {/* FLOATING TOWER MANAGE DRAWER (opens only when toggled) */}
+      {manageOpen && (
+        <aside className="fixed top-14 right-3 bottom-20 z-40 w-72 sm:w-80 bg-[var(--surface-card)]/92 backdrop-blur-md border-2 border-rose-200 dark:border-rose-900/60 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+          <div className="px-4 py-2.5 bg-[var(--surface-soft)]/90 border-b border-rose-100 dark:border-rose-900/50 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-rose-500 dark:text-rose-400" />
+              <span className="font-display text-sm font-bold text-[#3D2428] dark:text-rose-50">
+                {t('battleTowerManageTitle')} ({hud.fieldTowers.length})
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={() => setManageOpen(false)}
+              aria-label={t('btnClose')}
+              className="p-1 rounded-lg text-stone-500 hover:text-rose-500"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-              {hud.fieldTowers.length === 0 ? (
-                <div className="py-10 text-center text-xs text-stone-500 dark:text-stone-400 px-3">
-                  {t('battleTowerManageEmpty')}
-                </div>
-              ) : (
-                hud.fieldTowers.map((tw) => {
-                  const info = CELL_TOWERS[tw.towerId];
-                  const rStyle = RARITY_STYLE[tw.rarity];
-                  const isFocused = inspectedFieldId === tw.fieldId;
-                  const canUpgrade =
-                    tw.upgradeCost !== null && hud.atp >= tw.upgradeCost;
-                  const refund = Math.round(tw.investedAtp * 0.7);
-                  return (
-                    <div
-                      key={tw.fieldId}
-                      onClick={() => {
-                        audioEngine.playClick();
-                        setInspectedFieldId(tw.fieldId);
-                      }}
-                      className={`p-2.5 rounded-2xl border-2 cursor-pointer transition-all space-y-2 ${
-                        isFocused
-                          ? 'border-amber-400 ring-2 ring-amber-400/35 ' + rStyle.bgClass
-                          : rStyle.cardClass
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <img
-                            src={info.imageSrc}
-                            alt={isZh ? info.nameZh : info.nameEn}
-                            referrerPolicy="no-referrer"
-                            className={`w-9 h-9 rounded-xl object-cover border-2 ${rStyle.portraitFrameClass}`}
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#3D2428] dark:text-rose-50 truncate">
-                              {isZh ? info.nameZh : info.nameEn}
-                            </div>
-                            <div className="text-[10px] font-mono-num text-stone-600 dark:text-stone-300">
-                              {t('battleInStageTier')} {tw.battleTier}/{MAX_BATTLE_TIER} ·{' '}
-                              {t('battleKillsLabel')} {tw.kills}
-                            </div>
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+            {hud.fieldTowers.length === 0 ? (
+              <div className="py-10 text-center text-xs text-stone-500 dark:text-stone-400 px-3">
+                {t('battleTowerManageEmpty')}
+              </div>
+            ) : (
+              hud.fieldTowers.map((tw) => {
+                const info = CELL_TOWERS[tw.towerId];
+                const rStyle = RARITY_STYLE[tw.rarity];
+                const isFocused = inspectedFieldId === tw.fieldId;
+                const canUpgrade =
+                  tw.upgradeCost !== null && hud.atp >= tw.upgradeCost;
+                const refund = Math.round(tw.investedAtp * 0.7);
+                return (
+                  <div
+                    key={tw.fieldId}
+                    onClick={() => {
+                      audioEngine.playClick();
+                      setInspectedFieldId(tw.fieldId);
+                    }}
+                    className={`p-2.5 rounded-2xl border-2 cursor-pointer transition-all space-y-2 ${
+                      isFocused
+                        ? 'border-amber-400 ring-2 ring-amber-400/35 ' + rStyle.bgClass
+                        : rStyle.cardClass
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          src={info.imageSrc}
+                          alt={isZh ? info.nameZh : info.nameEn}
+                          referrerPolicy="no-referrer"
+                          className={`w-9 h-9 rounded-xl object-cover border-2 ${rStyle.portraitFrameClass}`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#3D2428] dark:text-rose-50 truncate">
+                            {isZh ? info.nameZh : info.nameEn}
+                          </div>
+                          <div className="text-[10px] font-mono-num text-stone-600 dark:text-stone-300">
+                            {t('battleInStageTier')} {tw.battleTier}/{MAX_BATTLE_TIER} ·{' '}
+                            {t('battleKillsLabel')} {tw.kills}
                           </div>
                         </div>
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num font-bold shrink-0 ${rStyle.badgeClass}`}>
-                          {tw.rarity}
-                        </span>
                       </div>
-
-                      <div className="grid grid-cols-3 gap-1 text-[10px] font-mono-num text-stone-700 dark:text-stone-200">
-                        <span>HP {Math.max(0, Math.round(tw.hp))}/{tw.maxHp}</span>
-                        <span>ATK {tw.atk}</span>
-                        <span>SPA {tw.spa.toFixed(2)}s</span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={!canUpgrade}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleUpgradeFieldTower(tw.fieldId);
-                          }}
-                          className="flex-1 py-1.5 px-2 rounded-xl bg-amber-400 text-[#3D2428] text-[11px] font-bold hover:bg-amber-300 disabled:opacity-45 flex items-center justify-center gap-1 whitespace-nowrap"
-                        >
-                          <ArrowUpCircle className="w-3.5 h-3.5" />
-                          <span>
-                            {tw.upgradeCost !== null
-                              ? `${t('battleUpgradeBtn')} (${tw.upgradeCost})`
-                              : t('battleMaxTierBtn')}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRetreatTower(tw.fieldId);
-                          }}
-                          title={`${t('battleRetreatBtn')} (+${refund})`}
-                          className="py-1.5 px-2.5 rounded-xl bg-rose-500 text-white text-[11px] font-bold hover:bg-rose-600 flex items-center gap-1 whitespace-nowrap"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>+{refund}</span>
-                        </button>
-                      </div>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num font-bold shrink-0 ${rStyle.badgeClass}`}>
+                        {tw.rarity}
+                      </span>
                     </div>
-                  );
-                })
-              )}
-            </div>
-          </aside>
-        )}
-      </main>
 
-      {/* BOTTOM 5-SLOT SQUAD BAR + TOWER MANAGE TRIGGER */}
-      <footer className="px-3 sm:px-5 pb-2 pt-1 shrink-0">
-        <div className="max-w-6xl mx-auto bg-[var(--surface-card)]/95 border-2 border-rose-200 dark:border-rose-900/60 rounded-2xl p-2 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2">
+                    <TowerStatBar
+                      atk={tw.atk}
+                      hp={Math.max(0, Math.round(tw.hp))}
+                      spa={tw.spa}
+                      rangeDisplay={formatRangeUnits(tw.range)}
+                      labels={{
+                        atk: t('lobbyAtk'),
+                        hp: t('lobbyHp'),
+                        spa: t('lobbySpa'),
+                        range: t('lobbyRange'),
+                      }}
+                      compact
+                    />
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!canUpgrade}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleUpgradeFieldTower(tw.fieldId);
+                        }}
+                        className="flex-1 py-1.5 px-2 rounded-xl bg-amber-400 text-[#3D2428] text-[11px] font-bold hover:bg-amber-300 disabled:opacity-45 flex items-center justify-center gap-1 whitespace-nowrap"
+                      >
+                        <ArrowUpCircle className="w-3.5 h-3.5" />
+                        <span>
+                          {tw.upgradeCost !== null
+                            ? `${t('battleUpgradeBtn')} (${tw.upgradeCost})`
+                            : t('battleMaxTierBtn')}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRetreatTower(tw.fieldId);
+                        }}
+                        title={`${t('battleRetreatBtn')} (+${refund})`}
+                        className="py-1.5 px-2.5 rounded-xl bg-rose-500 text-white text-[11px] font-bold hover:bg-rose-600 flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>+{refund}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* FLOATING QUICK TOWER BAR (appears cleanly above dock when a map tower is tapped) */}
+      {inspectedFieldTower && !manageOpen && (
+        <div className="fixed bottom-[74px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[var(--surface-card)]/90 backdrop-blur-md border border-rose-200 dark:border-rose-800/70 shadow-lg">
+          <span className="text-xs font-mono-num font-bold text-[#3D2428] dark:text-rose-50 whitespace-nowrap">
+            {isZh
+              ? CELL_TOWERS[inspectedFieldTower.towerId].nameZh
+              : CELL_TOWERS[inspectedFieldTower.towerId].nameEn}{' '}
+            Lv.{inspectedFieldTower.battleTier}
+          </span>
+          <button
+            type="button"
+            disabled={
+              inspectedFieldTower.upgradeCost === null ||
+              hud.atp < inspectedFieldTower.upgradeCost
+            }
+            onClick={() => handleUpgradeFieldTower(inspectedFieldTower.fieldId)}
+            className="px-2.5 py-1 rounded-xl bg-amber-400 text-[#3D2428] text-xs font-bold hover:bg-amber-300 disabled:opacity-45 flex items-center gap-1 whitespace-nowrap"
+          >
+            <ArrowUpCircle className="w-3.5 h-3.5" />
+            <span>
+              {inspectedFieldTower.upgradeCost !== null
+                ? `${t('battleUpgradeBtn')} (${inspectedFieldTower.upgradeCost})`
+                : t('battleMaxTierBtn')}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRetreatTower(inspectedFieldTower.fieldId)}
+            className="px-2.5 py-1 rounded-xl bg-rose-500 text-white text-xs font-bold hover:bg-rose-600 flex items-center gap-1 whitespace-nowrap"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>+{Math.round(inspectedFieldTower.investedAtp * 0.7)}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setInspectedFieldId(null)}
+            aria-label={t('btnClose')}
+            className="p-1 rounded-lg text-stone-400 hover:text-rose-500"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* FLOATING BOTTOM 5-SLOT SQUAD DOCK + TOWER MANAGE TOGGLE */}
+      <footer className="fixed bottom-2 inset-x-3 z-20 pointer-events-none flex justify-center">
+        <div className="pointer-events-auto w-full max-w-4xl bg-[var(--surface-card)]/86 backdrop-blur-md border-2 border-rose-200/85 dark:border-rose-900/65 rounded-2xl p-1.5 shadow-xl flex items-center justify-between gap-2">
           {/* Fixed 5 Squad Slots */}
-          <div className="grid grid-cols-5 gap-1.5 sm:gap-2 flex-1">
+          <div className="grid grid-cols-5 gap-1.5 flex-1 min-w-0">
             {squadSlots.map((unit, slotIdx) => {
               if (!unit) {
                 return (
                   <div
                     key={`empty-slot-${slotIdx}`}
-                    className="p-2 rounded-xl border-2 border-dashed border-stone-300/70 dark:border-stone-700/70 bg-stone-50/40 dark:bg-white/[0.02] flex flex-col items-center justify-center text-[11px] font-mono-num text-stone-400 dark:text-stone-500 min-h-[54px]"
+                    className="p-1.5 rounded-xl border-2 border-dashed border-stone-300/70 dark:border-stone-700/70 bg-stone-50/35 dark:bg-white/[0.02] flex flex-col items-center justify-center text-[10px] font-mono-num text-stone-400 dark:text-stone-500 min-h-[46px]"
                   >
                     <span>#{slotIdx + 1}</span>
-                    <span className="text-[10px]">{t('battleEmptySlot')}</span>
+                    <span className="text-[9px] hidden sm:inline">{t('battleEmptySlot')}</span>
                   </div>
                 );
               }
@@ -1727,9 +1825,9 @@ export function BattleStage({
                     audioEngine.playClick();
                     setSelectedDeployId((prev) => (prev === id ? null : id));
                   }}
-                  className={`p-1.5 sm:p-2 rounded-xl border-2 flex items-center gap-2 text-left transition-all min-w-0 ${
+                  className={`p-1 sm:p-1.5 rounded-xl border-2 flex items-center gap-1.5 text-left transition-all min-w-0 ${
                     isSelected
-                      ? `ring-2 ring-rose-400/60 ${rStyle.cardClass}`
+                      ? `ring-2 ring-rose-400/70 ${rStyle.cardClass}`
                       : atCap
                         ? 'border-stone-200 dark:border-stone-800 bg-stone-100/60 dark:bg-white/5 opacity-60 cursor-not-allowed'
                         : canAfford
@@ -1737,19 +1835,28 @@ export function BattleStage({
                           : `${rStyle.cardClass} opacity-75`
                   }`}
                 >
-                  <img
-                    src={info.imageSrc}
-                    alt={isZh ? info.nameZh : info.nameEn}
-                    referrerPolicy="no-referrer"
-                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg object-cover border-2 shrink-0 ${rStyle.portraitFrameClass}`}
-                  />
-                  <div className="min-w-0 flex-1">
+                  <div className="flex flex-col items-center shrink-0">
+                    <img
+                      src={info.imageSrc}
+                      alt={isZh ? info.nameZh : info.nameEn}
+                      referrerPolicy="no-referrer"
+                      className={`w-8 h-8 rounded-lg object-cover border-2 ${rStyle.portraitFrameClass}`}
+                    />
+                    <span
+                      className={`sm:hidden font-mono-num text-[9px] font-bold leading-tight mt-0.5 ${
+                        canAfford ? 'text-amber-600 dark:text-amber-300' : 'text-rose-500'
+                      }`}
+                    >
+                      {unit.cost}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1 hidden sm:block">
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] sm:text-xs font-bold text-[#3D2428] dark:text-rose-50 truncate">
+                      <span className="text-[11px] font-bold text-[#3D2428] dark:text-rose-50 truncate">
                         {isZh ? info.nameZh : info.nameEn}
                       </span>
                       <span
-                        className={`font-mono-num text-[11px] font-bold shrink-0 ${
+                        className={`font-mono-num text-[10px] font-bold shrink-0 ${
                           canAfford ? 'text-amber-600 dark:text-amber-300' : 'text-rose-500'
                         }`}
                       >
@@ -1757,9 +1864,7 @@ export function BattleStage({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num text-stone-600 dark:text-stone-300">
-                      <span className="truncate">
-                        {unit.zone === 'vessel' ? t('battleZoneVessel') : t('battleZoneTissue')} · Lv.{unit.instance.level}
-                      </span>
+                      <span className="truncate">Lv.{unit.instance.level}</span>
                       <span className={`font-bold shrink-0 ${atCap ? 'text-rose-500' : rStyle.textClass}`}>
                         {deployedCount}/{unit.deployCap}
                       </span>
@@ -1770,61 +1875,23 @@ export function BattleStage({
             })}
           </div>
 
-          {/* Right Action Cluster: Quick Selected Field Tower Action + Tower Manage Toggle */}
-          <div className="flex items-center justify-end gap-2 shrink-0">
-            {inspectedFieldTower && !manageOpen && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--surface-soft)] border border-rose-200 dark:border-rose-900/50">
-                <span className="text-xs font-mono-num font-bold text-[#3D2428] dark:text-rose-50 hidden sm:inline">
-                  {isZh
-                    ? CELL_TOWERS[inspectedFieldTower.towerId].nameZh
-                    : CELL_TOWERS[inspectedFieldTower.towerId].nameEn}{' '}
-                  Lv.{inspectedFieldTower.battleTier}
-                </span>
-                <button
-                  type="button"
-                  disabled={
-                    inspectedFieldTower.upgradeCost === null ||
-                    hud.atp < inspectedFieldTower.upgradeCost
-                  }
-                  onClick={() => handleUpgradeFieldTower(inspectedFieldTower.fieldId)}
-                  className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-[#3D2428] text-xs font-bold hover:bg-amber-300 disabled:opacity-45 flex items-center gap-1 whitespace-nowrap"
-                >
-                  <ArrowUpCircle className="w-3.5 h-3.5" />
-                  <span>
-                    {inspectedFieldTower.upgradeCost !== null
-                      ? `${t('battleUpgradeBtn')} (${inspectedFieldTower.upgradeCost})`
-                      : t('battleMaxTierBtn')}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRetreatTower(inspectedFieldTower.fieldId)}
-                  className="px-2.5 py-1.5 rounded-lg bg-rose-500 text-white text-xs font-bold hover:bg-rose-600 flex items-center gap-1 whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>+{Math.round(inspectedFieldTower.investedAtp * 0.7)}</span>
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                audioEngine.playClick();
-                setManageOpen((v) => !v);
-              }}
-              className={`q-btn px-3.5 py-2.5 rounded-xl border-2 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap ${
-                manageOpen
-                  ? 'bg-amber-400 border-amber-500 text-[#3D2428]'
-                  : 'bg-[var(--surface-soft)] border-rose-200 dark:border-rose-800 text-[#3D2428] dark:text-rose-50 hover:border-rose-400'
-              }`}
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-              <span>
-                {t('battleTowerManageBtn')} ({hud.fieldTowers.length})
-              </span>
-            </button>
-          </div>
+          {/* Tower Manage Floating Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              audioEngine.playClick();
+              setManageOpen((v) => !v);
+            }}
+            className={`q-btn px-3 py-2 rounded-xl border-2 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              manageOpen
+                ? 'bg-amber-400 border-amber-500 text-[#3D2428]'
+                : 'bg-[var(--surface-soft)] border-rose-200 dark:border-rose-800 text-[#3D2428] dark:text-rose-50 hover:border-rose-400'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            <span className="hidden md:inline">{t('battleTowerManageBtn')}</span>
+            <span className="font-mono-num">({hud.fieldTowers.length})</span>
+          </button>
         </div>
       </footer>
 

@@ -30,7 +30,15 @@ export function xpRequiredForNextLevel(level: number): number {
 
 export function getLevelMultiplier(level: number): number {
   const safeLv = Math.min(MAX_TOWER_LEVEL, Math.max(1, level));
-  return 1 + (safeLv - 1) * 0.025;
+  return 1 + (safeLv - 1) * 0.04;
+}
+
+/** Convert internal pixel range (860x600 arena) into compact RPG Range display units (e.g. 84px -> "6") */
+export function formatRangeUnits(rangePx: number): string {
+  const units = rangePx / 14;
+  return Number.isInteger(Number(units.toFixed(1)))
+    ? String(Math.round(units))
+    : units.toFixed(1);
 }
 
 export function computeEffectiveStats(inst: TowerInstance) {
@@ -41,16 +49,16 @@ export function computeEffectiveStats(inst: TowerInstance) {
   const traitSpd = inst.trait === 'spd_12' ? 1.12 : 1;
 
   const hp = Math.max(
-    40,
+    4,
     Math.round(info.baseHp * lvMult * (1 + inst.statMods.hp / 100) * traitHp),
   );
   const atk = Math.max(
-    6,
+    1,
     Math.round(info.baseAtk * lvMult * (1 + inst.statMods.atk / 100) * traitAtk),
   );
-  const range = Math.max(50, Math.round(info.baseRange * (1 + inst.statMods.range / 100)));
+  const range = Math.max(42, Math.round(info.baseRange * (1 + inst.statMods.range / 100)));
   const spa = Math.max(
-    0.32,
+    0.35,
     info.baseSpa / Math.max(0.3, (1 + inst.statMods.spa / 100) * traitSpd),
   );
 
@@ -119,10 +127,10 @@ export const CELL_TOWERS: Record<TowerId, CellTowerInfo> = {
     roleEn: 'Stands inside vessels to block incoming germs with sturdy HP (Max 5).',
     quoteZh: '「交給我來擋住這些調皮病菌吧！」',
     quoteEn: '"Leave the front line blocking to me!"',
-    baseHp: 260,
-    baseAtk: 24,
-    baseRange: 82,
-    baseSpa: 1.35,
+    baseHp: 12,
+    baseAtk: 2,
+    baseRange: 84,
+    baseSpa: 1.4,
     imageSrc: '/src/assets/images/chibi_macrophage_tower_1797508885140.jpg',
   },
   platelet: {
@@ -136,10 +144,10 @@ export const CELL_TOWERS: Record<TowerId, CellTowerInfo> = {
     roleEn: 'Generates ATP energy and heals damaged allied cells (Max 5).',
     quoteZh: '「大家加油！繃帶和能量都送來囉！」',
     quoteEn: '"Stay strong! Bandages and ATP arriving!"',
-    baseHp: 145,
-    baseAtk: 18,
-    baseRange: 170,
-    baseSpa: 2.15,
+    baseHp: 8,
+    baseAtk: 2,
+    baseRange: 140,
+    baseSpa: 2.2,
     imageSrc: '/src/assets/images/chibi_platelet_tower_1797508886272.jpg',
   },
   neutrophil: {
@@ -153,10 +161,10 @@ export const CELL_TOWERS: Record<TowerId, CellTowerInfo> = {
     roleEn: 'Deploys capture nets inside vessels to slow advancing germs (Max 4).',
     quoteZh: '「嗶嗶！前方血管禁止超速闖關！」',
     quoteEn: '"Tweet! No speeding inside this vessel!"',
-    baseHp: 245,
-    baseAtk: 34,
-    baseRange: 100,
-    baseSpa: 1.15,
+    baseHp: 14,
+    baseAtk: 3,
+    baseRange: 98,
+    baseSpa: 1.25,
     imageSrc: '/src/assets/images/chibi_neutrophil_tower_1797510014686.jpg',
   },
   bcell: {
@@ -170,10 +178,10 @@ export const CELL_TOWERS: Record<TowerId, CellTowerInfo> = {
     roleEn: 'Fires Y-shaped antibody bubbles from tissue zones (Max 3).',
     quoteZh: '「抗體鎖定完成，準備泡泡齊射！」',
     quoteEn: '"Antibody lock-on ready, bubble barrage!"',
-    baseHp: 160,
-    baseAtk: 46,
-    baseRange: 235,
-    baseSpa: 1.0,
+    baseHp: 10,
+    baseAtk: 4,
+    baseRange: 196,
+    baseSpa: 1.1,
     imageSrc: '/src/assets/images/chibi_bcell_tower_1797508885573.jpg',
   },
   tcell: {
@@ -187,10 +195,10 @@ export const CELL_TOWERS: Record<TowerId, CellTowerInfo> = {
     roleEn: 'Slashes pathogens inside vessels with twin energy blades (Max 2).',
     quoteZh: '「雙刃出擊，一隻病毒都別想溜過去！」',
     quoteEn: '"Twin blades ready—no virus gets past me!"',
-    baseHp: 275,
-    baseAtk: 62,
-    baseRange: 95,
-    baseSpa: 0.78,
+    baseHp: 16,
+    baseAtk: 6,
+    baseRange: 91,
+    baseSpa: 0.9,
     imageSrc: '/src/assets/images/chibi_tcell_tower_1797510015685.jpg',
   },
 };

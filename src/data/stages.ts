@@ -197,21 +197,21 @@ export const CHAPTER_MAPS: Record<number, ChapterMapLayout> = {
   },
 };
 
-/** Balanced anti-inflation enemy archetypes */
+/** Balanced low-number enemy archetypes (first enemy starts at HP 5) */
 export const ENEMY_ARCHETYPES: Record<EnemyKind, EnemyArchetype> = {
   coccus: {
     kind: 'coccus',
     nameZh: '圓滾球菌',
     nameEn: 'Round Coccus',
-    baseHp: 65,
-    speed: 50,
-    atk: 12,
+    baseHp: 5,
+    speed: 46,
+    atk: 1,
     attackRange: 30,
     ranged: false,
     coreDamage: 1,
-    atpReward: 14,
-    xpReward: 12,
-    scoreReward: 80,
+    atpReward: 9,
+    xpReward: 10,
+    scoreReward: 30,
     radius: 15,
     color: '#A3E635',
     accentColor: '#4D7C0F',
@@ -220,15 +220,15 @@ export const ENEMY_ARCHETYPES: Record<EnemyKind, EnemyArchetype> = {
     kind: 'spore',
     nameZh: '速跑芽孢',
     nameEn: 'Swift Spore',
-    baseHp: 45,
-    speed: 78,
-    atk: 9,
+    baseHp: 4,
+    speed: 74,
+    atk: 1,
     attackRange: 28,
     ranged: false,
     coreDamage: 1,
-    atpReward: 12,
-    xpReward: 12,
-    scoreReward: 90,
+    atpReward: 8,
+    xpReward: 10,
+    scoreReward: 40,
     radius: 13,
     color: '#FBBF24',
     accentColor: '#B45309',
@@ -237,15 +237,15 @@ export const ENEMY_ARCHETYPES: Record<EnemyKind, EnemyArchetype> = {
     kind: 'spitter',
     nameZh: '飛沫射手',
     nameEn: 'Droplet Spitter',
-    baseHp: 85,
-    speed: 42,
-    atk: 16,
-    attackRange: 170,
+    baseHp: 8,
+    speed: 40,
+    atk: 2,
+    attackRange: 165,
     ranged: true,
     coreDamage: 2,
-    atpReward: 20,
-    xpReward: 18,
-    scoreReward: 140,
+    atpReward: 14,
+    xpReward: 16,
+    scoreReward: 65,
     radius: 16,
     color: '#C084FC',
     accentColor: '#6B21A8',
@@ -254,15 +254,15 @@ export const ENEMY_ARCHETYPES: Record<EnemyKind, EnemyArchetype> = {
     kind: 'armored',
     nameZh: '鐵甲芽孢',
     nameEn: 'Armored Bacillus',
-    baseHp: 195,
-    speed: 32,
-    atk: 22,
+    baseHp: 16,
+    speed: 30,
+    atk: 3,
     attackRange: 34,
     ranged: false,
     coreDamage: 2,
-    atpReward: 26,
-    xpReward: 26,
-    scoreReward: 200,
+    atpReward: 18,
+    xpReward: 24,
+    scoreReward: 100,
     radius: 19,
     color: '#60A5FA',
     accentColor: '#1E3A8A',
@@ -271,15 +271,15 @@ export const ENEMY_ARCHETYPES: Record<EnemyKind, EnemyArchetype> = {
     kind: 'boss',
     nameZh: '變異冠狀 Boss',
     nameEn: 'Mutant Crown Boss',
-    baseHp: 460,
-    speed: 24,
-    atk: 30,
-    attackRange: 165,
+    baseHp: 42,
+    speed: 23,
+    atk: 4,
+    attackRange: 160,
     ranged: true,
     coreDamage: 5,
-    atpReward: 90,
-    xpReward: 90,
-    scoreReward: 850,
+    atpReward: 60,
+    xpReward: 75,
+    scoreReward: 400,
     radius: 27,
     color: '#F43F5E',
     accentColor: '#881337',
@@ -297,9 +297,18 @@ export function distToSegment(p: Point2D, a: Point2D, b: Point2D): number {
   return Math.hypot(p.x - projX, p.y - projY);
 }
 
-export function isPointInVessel(point: Point2D, layout: ChapterMapLayout): boolean {
+export function isPointInVessel(
+  point: Point2D,
+  layout: ChapterMapLayout,
+  roadStartX?: number,
+): boolean {
   const halfW = layout.vesselWidth * 0.5;
   for (const lane of layout.lanes) {
+    if (roadStartX !== undefined && roadStartX < lane[0].x) {
+      if (distToSegment(point, { x: roadStartX, y: lane[0].y }, lane[0]) <= halfW) {
+        return true;
+      }
+    }
     for (let i = 0; i < lane.length - 1; i += 1) {
       if (distToSegment(point, lane[i], lane[i + 1]) <= halfW) {
         return true;
@@ -314,14 +323,17 @@ export function buildWaveEntries(config: BattleConfig, waveNum: number): WaveSpa
   const stageNum = config.stage?.stage ?? 1;
   const isBossRush = config.challenge?.id === 'crown_boss_rush';
 
-  // Smooth progressive difficulty scaling without runaway stat inflation
+  // Smooth progressive difficulty scaling starting at 1.0x (1-1 Wave 1 first enemy = HP 5)
   const difficulty =
     config.mode === 'endless'
-      ? 0.92 + (waveNum - 1) * 0.14
-      : 0.74 + (ch - 1) * 0.36 + (stageNum - 1) * 0.08 + (waveNum - 1) * 0.055;
+      ? 1.0 + (waveNum - 1) * 0.28
+      : 1.0 + (ch - 1) * 0.85 + (stageNum - 1) * 0.16 + (waveNum - 1) * 0.12;
 
   const hpScale = difficulty;
-  const atkScale = 0.78 + (ch - 1) * 0.22 + (waveNum - 1) * 0.04;
+  const atkScale =
+    config.mode === 'endless'
+      ? 1.0 + (waveNum - 1) * 0.14
+      : 1.0 + (ch - 1) * 0.45 + (stageNum - 1) * 0.08 + (waveNum - 1) * 0.06;
 
   if (isBossRush) {
     return [
@@ -333,10 +345,16 @@ export function buildWaveEntries(config: BattleConfig, waveNum: number): WaveSpa
   const isFinalWave = config.mode !== 'endless' && waveNum === config.totalWaves;
   const isEndlessBossWave = config.mode === 'endless' && waveNum % 5 === 0;
 
-  // Gentle onboarding on Ch 1-1 early waves
+  // Gentle onboarding on Ch 1-1 Wave 1 & 2: exact HP 5 Coccus on Wave 1
   if (config.mode === 'story' && ch === 1 && stageNum === 1 && waveNum <= 2) {
     return [
-      { kind: 'coccus', count: 2 + waveNum, intervalSec: 1.7, hpScale: 0.7, atkScale: 0.68 },
+      {
+        kind: 'coccus',
+        count: 2 + waveNum,
+        intervalSec: 1.85,
+        hpScale: waveNum === 1 ? 1.0 : 1.15,
+        atkScale: 1.0,
+      },
     ];
   }
 
